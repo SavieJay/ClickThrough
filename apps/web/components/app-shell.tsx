@@ -48,7 +48,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </select>
         <nav aria-label="Main" className="flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
-            const active = href === '/app' ? pathname === '/app' : pathname.startsWith(href);
+            // The most specific matching entry wins (/app/settings vs /app/settings/members).
+            const matches = (h: string) =>
+              pathname === h || (h !== '/app' && pathname.startsWith(`${h}/`));
+            const active =
+              matches(href) && !NAV.some((n) => n.href.length > href.length && matches(n.href));
             return (
               <Link
                 key={href}

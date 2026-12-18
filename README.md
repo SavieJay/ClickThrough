@@ -25,6 +25,10 @@ Genie, the AI assistant, works without keys in offline mode: its suggestions are
 transcript. For results written by Claude and for translation, set `ANTHROPIC_API_KEY` in
 `apps/api/.env`.
 
+`pnpm dev` also starts the worker. It stores player events (D35), so views appear under
+**Reports** a moment after they happen. The demo workspace is seeded with 140 synthetic
+sessions so the dashboards have data.
+
 To run everything in containers instead: `docker compose --profile app up --build`.
 
 ## Repository layout

@@ -19,6 +19,7 @@ import editorRoutes from './routes/editor';
 import mediaRoutes, { localUploadRoutes } from './routes/media';
 import publicRoutes from './routes/public';
 import genieRoutes from './routes/genie';
+import reportRoutes from './routes/reports';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
@@ -120,6 +121,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(localUploadRoutes);
       await v1.register(publicRoutes);
       await v1.register(genieRoutes);
+      await v1.register(reportRoutes);
     },
     { prefix: '/v1' },
   );

@@ -7,8 +7,14 @@ import { disconnectDb } from './lib/db';
 import { QUEUES, queue, closeQueues, type AiJob, type MediaJob } from './lib/queue';
 import { indexTranscript, runTranslation } from './ai/genie';
 import { processVideo } from './jobs/media';
+import { ingestBatch, type EventBatchJob } from './services/ingest';
+import { enqueueDueExports, runSchedule } from './services/exports';
+import { applyRetention } from './services/privacy';
+import { ConsoleMailer } from './services/mailer';
 
 const log = pino({ level: env().LOG_LEVEL, name: 'worker' });
+// Swap for an SMTP/SES adapter in production; the interface is the same.
+const mailer = new ConsoleMailer();
 
 type Processor = (job: Job) => Promise<unknown>;
 
@@ -21,7 +27,27 @@ export const processors: Partial<Record<string, Processor>> = {
       ? indexTranscript(data.videoId)
       : runTranslation(data.translationId);
   },
+  [QUEUES.events]: (job) => ingestBatch(job.data as EventBatchJob),
+  [QUEUES.exports]: (job) => {
+    switch (job.name) {
+      case 'tick':
+        return enqueueDueExports();
+      case 'schedule':
+        return runSchedule((job.data as { scheduleId: string }).scheduleId, mailer);
+      case 'retention':
+        return applyRetention();
+      default:
+        throw new Error(`unknown exports job ${job.name}`);
+    }
+  },
 };
+
+/** Repeatable jobs: scheduled-export sweep every 5 minutes, retention once a day. */
+async function registerSchedules() {
+  const q = queue(QUEUES.exports);
+  await q.upsertJobScheduler('exports-tick', { every: 5 * 60_000 }, { name: 'tick' });
+  await q.upsertJobScheduler('retention-daily', { pattern: '15 3 * * *' }, { name: 'retention' });
+}
 
 function start() {
   const e = env();
@@ -47,6 +73,9 @@ function start() {
     return w;
   });
   log.info({ queues: Object.keys(processors) }, 'worker started');
+  registerSchedules().catch((err: Error) =>
+    log.error({ err: err.message }, 'scheduler setup failed'),
+  );
 
   // Liveness/readiness endpoint for orchestrators.
   const health = createServer((req, res) => {

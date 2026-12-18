@@ -135,7 +135,7 @@ happens in `…/responses`.
 | GET    | `/v1/public/videos/:publicId/embed-policy`   | `{ frameAncestors }`, used by the web proxy to build the CSP.                            |
 | POST   | `/v1/public/videos/:publicId/unlock`         | `{ password }` → `{ accessToken }` (12 h). Limited to 10/min.                            |
 | POST   | `/v1/public/sessions`                        | `{ publicId, accessToken?, viewerToken?, params, locale?, referrer?, embedded? }` → 201. |
-| POST   | `/v1/events`                                 | Batch of ≤100 typed events. JSON or `text/plain` (sendBeacon). Idempotent by event id.   |
+| POST   | `/v1/events`                                 | ≤100 typed events, JSON or `text/plain` (sendBeacon). → 202 `{ queued }`. Idempotent.    |
 | POST   | `/v1/public/sessions/:id/responses`          | `{ sessionToken, interactionId, answer, timecode }` → grading result.                    |
 | POST   | `/v1/public/sessions/:id/identify`           | `{ sessionToken, email, name? }`, merged into the workspace's viewer by email.           |
 | POST   | `/v1/public/sessions/:id/recordings`         | Raw audio, video or PNG body (≤60 MB, magic bytes checked) → `{ fileKey }`.              |
@@ -187,3 +187,62 @@ Errors:
 
 `GET /v1/public/videos/:publicId?lang=es` applies a ready translation. The manifest reports
 `lang`, `translations` and `genie { enabled, greeting }`.
+
+## Reports
+
+All routes need a workspace session. Reads need `report:read` (every role). CSV and scheduled
+exports need `report:export` (editor and above). Date ranges are `from` / `to` (ISO date or
+date-time). The default is the last 30 days and the maximum is 366 days.
+
+| Method | Path                       | Result                                                                                              |
+| ------ | -------------------------- | --------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/reports/overview`     | `{ range, totals, series: [{ date, views, completions }], topVideos }`                              |
+| GET    | `/v1/reports/videos/:id`   | `{ video, totals, series, dropoff: [{ pct, viewers, share }], interactions, paths }`                |
+| GET    | `/v1/reports/sessions`     | `?videoId&viewerId&q&completed&from&to&cursor&limit` → `{ sessions, nextCursor }`                   |
+| GET    | `/v1/reports/sessions/:id` | `{ session, viewerAttributes, path, responses, events, eventsTruncated }`                           |
+| GET    | `/v1/reports/viewers`      | `?q&cursor&limit` → `{ viewers, nextCursor }` (identified, not anonymised)                          |
+| GET    | `/v1/reports/viewers/:id`  | `{ viewer, stats, sessions }`                                                                       |
+| GET    | `/v1/reports/csv`          | `?kind=responses\|sessions\|viewers&videoId&from&to` → `text/csv` attachment (BOM, formula-guarded) |
+
+`totals` is `{ views, uniqueViewers, completions, completionRate, avgWatchSeconds, avgScore,
+passRate }`. Rates are percentages with one decimal, or `null` when there is no data.
+
+## Privacy (data-subject requests)
+
+All routes need `viewer:privacy` (admin and above) and are audited.
+
+| Method | Path                        | Result                                                                                |
+| ------ | --------------------------- | ------------------------------------------------------------------------------------- |
+| GET    | `/v1/viewers/:id/export`    | JSON attachment: the viewer, sessions, answers and events                             |
+| POST   | `/v1/viewers/:id/anonymize` | Removes identity and personal answers; keeps aggregates → `{ anonymized, sessions }`  |
+| DELETE | `/v1/viewers/:id`           | Deletes the viewer, sessions, answers, events and recordings → `{ erased, sessions }` |
+
+Retention is set with `PATCH /v1/workspace { retentionDays: number | null }`.
+
+## Scheduled exports
+
+Creating, updating and running schedules needs the `scheduled_exports` plan feature (Core and
+above); otherwise the API returns 402 `plan_required`.
+
+| Method | Path                               | Notes                                                                                        |
+| ------ | ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| GET    | `/v1/exports/schedules`            | `{ schedules }`                                                                              |
+| POST   | `/v1/exports/schedules`            | `{ name, kind, videoId?, frequency: daily\|weekly, hourUtc, weekday?, emails, webhookUrl? }` |
+| PUT    | `/v1/exports/schedules/:id`        | Same body; recomputes `nextRunAt`                                                            |
+| DELETE | `/v1/exports/schedules/:id`        | 204                                                                                          |
+| POST   | `/v1/exports/schedules/:id/run`    | 202: queued now                                                                              |
+| GET    | `/v1/exports/runs`                 | Last 50 runs: `{ runs: [{ id, kind, status, rows, error, createdAt }] }`                     |
+| GET    | `/v1/exports/runs/:id/download`    | CSV (signed in)                                                                              |
+| GET    | `/v1/exports/download/:id?exp&sig` | CSV via the emailed link; no session; expires after 7 days; 403 if invalid                   |
+
+A schedule needs at least one email or a webhook URL. Webhook URLs must be public `http(s)`
+hosts. A webhook receives:
+
+```http
+POST <webhookUrl>
+content-type: application/json
+x-clickthrough-timestamp: 1766080800
+x-clickthrough-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
+
+{ "event": "export.ready", "exportId", "runId", "kind", "rows", "from", "to", "url" }
+```

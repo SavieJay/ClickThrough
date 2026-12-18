@@ -82,3 +82,30 @@ export async function apiText(path: string, body: unknown): Promise<string> {
   }
   return text;
 }
+
+/** GET a file with the session's headers and hand it to the browser as a download. */
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const headers = new Headers();
+  if (workspaceId) headers.set('x-workspace-id', workspaceId);
+  const res = await fetch(`${API_URL}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: { code: string; message: string };
+    };
+    throw new ApiError(
+      res.status,
+      data.error?.code ?? 'error',
+      data.error?.message ?? res.statusText,
+    );
+  }
+  const name =
+    /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

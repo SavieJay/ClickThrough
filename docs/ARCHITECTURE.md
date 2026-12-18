@@ -54,11 +54,11 @@ See `apps/api/prisma/schema.prisma`. Highlights:
 
 ## Processes
 
-| Process | Entry                    | Responsibility                                  |
-| ------- | ------------------------ | ----------------------------------------------- |
-| api     | `apps/api/src/server.ts` | HTTP API, auth, ingestion, graceful shutdown    |
-| worker  | `apps/api/src/worker.ts` | Transcoding, aggregation, webhooks, exports     |
-| web     | `apps/web`               | Dashboard, editor, hosted player `/v/:publicId` |
+| Process | Entry                    | Responsibility                                                          |
+| ------- | ------------------------ | ----------------------------------------------------------------------- |
+| api     | `apps/api/src/server.ts` | HTTP API, auth, ingestion, graceful shutdown                            |
+| worker  | `apps/api/src/worker.ts` | Transcoding, AI indexing, event ingestion, scheduled exports, retention |
+| web     | `apps/web`               | Dashboard, editor, hosted player `/v/:publicId`                         |
 
 ## Video ingestion
 
@@ -119,3 +119,26 @@ flowchart LR
 - Translations run on the `ai` queue (`VideoTranslation`). The translated caption track is
   written next to the original captions. The text overlay is applied to the viewer manifest
   when the viewer asks for `?lang=`.
+
+## Reporting
+
+```
+player ──POST /v1/events──▶ api: verify token, validate ──▶ BullMQ "events" (jobId = session + batch hash)
+                                                              │
+                                                    worker: ingestBatch
+                                                      tx + advisory lock(session)
+                                                      INSERT … ON CONFLICT DO NOTHING
+                                                      recompute session aggregates from events
+answers ──POST …/responses──▶ api: grade, store Response, update score (synchronous)
+
+dashboards / CSV ◀── SQL aggregates over ViewSession, Response, Event (bound workspaceId)
+worker "exports" queue: tick every 5 min (due schedules → run → storage → email link / signed webhook)
+                        retention daily 03:15 UTC
+```
+
+- Answers stay synchronous because the viewer needs the grading result immediately.
+- Session aggregates, such as watched time, furthest point, completion and path, are derived
+  from events. They can be rebuilt at any time by recomputing from stored events (D35).
+- Report pages live under `/app/reports` (overview, sessions, viewers, scheduled exports) and
+  `/app/videos/:id/analytics`. Privacy actions are on the viewer report. Retention is on
+  `/app/settings`.

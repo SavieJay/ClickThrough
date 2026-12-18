@@ -1,3 +1,4 @@
+import { enqueueEvents, ingestBatch, ingestMode } from '../services/ingest';
 import { ask, assertAiAllowed } from '../ai/genie';
 import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
@@ -329,69 +330,15 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const body = parse(batchSchema, req.body);
       const session = await sessionFrom(body.sessionToken);
-      const db = forWorkspace(prisma(), session.workspaceId);
-      // Idempotency: skip ids we've already stored; aggregates only count new events.
-      const ids = [...new Set(body.events.map((e) => e.id))];
-      const seen = new Set(
-        (await db.event.findMany({ where: { id: { in: ids } }, select: { id: true } })).map(
-          (e) => e.id,
-        ),
-      );
-      const fresh = body.events.filter(
-        (e, i, a) => !seen.has(e.id) && a.findIndex((x) => x.id === e.id) === i,
-      );
-      if (fresh.length) {
-        const now = Date.now();
-        await db.event.createMany({
-          skipDuplicates: true,
-          data: fresh.map((e) => ({
-            id: e.id,
-            workspaceId: session.workspaceId,
-            sessionId: session.id,
-            type: e.type,
-            timecode: e.t ?? null,
-            payload: (e.data ?? {}) as object,
-            // Clamp clock skew: never in the future, at most a day old.
-            ts: new Date(Math.min(now, Math.max(e.ts, now - 86_400_000))),
-          })),
-        });
-        const video = await db.video.findUniqueOrThrow({ where: { id: session.videoId } });
-        const duration = video.durationSec ?? 0;
-        let watched = 0;
-        let maxPct = session.maxProgressPct;
-        const path = [...session.path];
-        let completed = false;
-        for (const e of fresh) {
-          if (e.type === 'heartbeat')
-            watched += Math.min(Math.max(Number(e.data?.watched) || 0, 0), 15);
-          if (e.t !== undefined && duration > 0)
-            maxPct = Math.max(maxPct, Math.min(100, (e.t / duration) * 100));
-          const scene = e.data?.sceneId;
-          if (
-            (e.type === 'branch' || e.type === 'view.started') &&
-            typeof scene === 'string' &&
-            path.length < 500 &&
-            path[path.length - 1] !== scene
-          )
-            path.push(scene.slice(0, 64));
-          if (e.type === 'complete') completed = true;
-        }
-        await db.viewSession.update({
-          where: { id: session.id },
-          data: {
-            lastActiveAt: new Date(),
-            watchedSeconds: { increment: watched },
-            maxProgressPct: maxPct,
-            path,
-            ...(completed && !session.completed
-              ? { completed: true, completedAt: new Date() }
-              : {}),
-          },
-        });
-      }
-      return reply
-        .code(202)
-        .send({ accepted: fresh.length, duplicates: body.events.length - fresh.length });
+      const job = {
+        workspaceId: session.workspaceId,
+        sessionId: session.id,
+        receivedAt: Date.now(),
+        events: body.events,
+      };
+      if (ingestMode() === 'inline') return reply.code(202).send(await ingestBatch(job));
+      await enqueueEvents(job);
+      return reply.code(202).send({ queued: body.events.length });
     },
   );
 

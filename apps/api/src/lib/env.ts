@@ -87,6 +87,10 @@ export const envSchema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
 
+  /** queue: events are stored by the worker (production); inline: stored in the request. */
+  EVENT_INGEST: z.enum(['queue', 'inline']).default('queue'),
+  /** Days to keep raw player events when a workspace sets no retention of its own. */
+  DEFAULT_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(395),
   RATE_LIMIT_DISABLED: bool,
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
 });

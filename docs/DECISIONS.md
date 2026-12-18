@@ -149,7 +149,7 @@ they contain no identity data. If a theme enables the consent banner, the player
 until the viewer accepts. `maxAttempts` only applies to identified viewers (personalized links
 or email gates), because anonymous viewers cannot be told apart.
 
-### D25. Event ingestion is synchronous and idempotent (for now)
+### D25. Event ingestion is synchronous and idempotent (superseded by D35)
 
 `POST /v1/events` validates each batch, drops event ids it already holds, and updates session
 aggregates using only the new events. Watched seconds come from heartbeats, capped at 15 s per
@@ -261,3 +261,93 @@ Limits:
 `TtsProvider` defines the contract. The default `StubTtsProvider` reports itself unavailable, so
 `…/dub` records `dubStatus: unavailable` and returns 501 `tts_not_configured`. A real adapter
 needs a TTS vendor plus an audio-mixing step in the media pipeline. That is out of scope for now.
+
+## Phase 6: Reporting
+
+### D35. Event ingestion goes through a queue; the session is recomputed from its events
+
+D25 is superseded. `POST /v1/events` now authenticates the batch, validates it and queues it
+on BullMQ (`events`), then returns `202 { queued }`. The job id is the session id plus a hash of
+the sorted event ids, so a client retry of the same batch is a single job. The worker stores
+the rows with `createMany … skipDuplicates`, which drops ids that are already stored. It then
+**recomputes** the session's aggregates from all of its stored events in SQL: watched seconds,
+furthest point, completion and the scene path. It does not add deltas. The whole thing runs in
+one transaction under `pg_advisory_xact_lock(hashtext(sessionId))`. Out-of-order batches,
+redelivered jobs and concurrent workers therefore all converge on the same numbers. Client
+timestamps are clamped to the time the API received the batch.
+
+`EVENT_INGEST=inline` stores batches during the request instead, with the same code. Tests use
+it, and so can single-process deployments. The default is `queue`.
+
+### D36. Dashboards are computed on the fly
+
+Overview, per-video and drop-off numbers are SQL aggregates over `ViewSession`. They use the
+`(workspaceId, startedAt)` and `(workspaceId, videoId, startedAt)` indexes, and the range is
+capped at 366 days. That is fast up to a few million sessions per workspace. Past that the plan
+is daily rollup tables filled by the worker; the API response shape would not change. Every raw
+SQL statement binds `workspaceId` as a parameter. Prisma reads go through the tenant-scoped
+client.
+
+- **Audience retention** is "share of views whose furthest point reached x%", in 5% steps, from
+  `maxProgressPct`. It counts seeking ahead as reaching. That is the simplest honest definition.
+- **Question statistics** use each session's latest attempt.
+- **Shown counts** are distinct sessions with an `interaction.shown` event.
+
+### D37. Per-viewer reports for identified viewers, per-session reports for everyone
+
+Anonymous viewers cannot be told apart (D24), so the drill-down unit is the session. The session
+report has the answers, path, context and timeline. Once a viewer identifies themselves (a form,
+an email gate or a personalised link), a viewer report groups all their sessions. The viewers
+list, the viewer CSV and every summary exclude anonymised viewers.
+
+### D38. CSV exports
+
+There are three kinds: `sessions`, `viewers` and `responses`. A `responses` export has one row
+per session and one column per question, form, gate or calendar element, using the latest
+attempt. Graded questions add a "(correct)" column. If the export spans several videos, each
+column name is prefixed with the video's title. Every file starts with a UTF-8 BOM so Excel
+detects the encoding. Every cell goes through the formula-injection guard (a leading `= + - @`
+gets a `'` prefix). Downloads are audited (`report.export`).
+
+### D39. Scheduled exports: signed links, signed webhooks
+
+Schedules are daily or weekly at an hour in UTC (Core plan and above). Every 5 minutes the
+worker claims the schedules that are due. It moves `nextRunAt` with a compare-and-set, so two
+workers never run the same one. Each run covers the time since the previous run. The file is
+stored in object storage and never sent as an email attachment. Recipients get a link that
+expires after 7 days, `/v1/exports/download/:runId?exp&sig` (HMAC over the run id and expiry
+with a key derived from `MASTER_KEY`), so they need no account.
+
+A webhook receives a JSON `export.ready` notice with that link. The request carries:
+
+- `x-clickthrough-timestamp`;
+- `x-clickthrough-signature: sha256=HMAC(key, "<timestamp>.<body>")`.
+
+The URL goes through the SSRF guard when it is saved and again when it is called, with no
+redirects. Phase 7 replaces the per-workspace key with webhook endpoint secrets.
+
+### D40. Data-subject requests: export, anonymise, erase
+
+These need `viewer:privacy` (admin and above) and are audited.
+
+- **Export** returns one JSON file: the viewer, their sessions, answers and events.
+- **Anonymise** keeps the analytics but removes the person. It clears name, email, external id
+  and attributes, clears referrer and UTM on their sessions, and replaces free-text, form,
+  gate, audio, video and drawing answers with `{ redacted: true }`. Graded choice answers stay,
+  so pass rates are unchanged.
+- **Erase** deletes the viewer, their sessions (cascading to answers and events) and their
+  recordings in storage. Their views disappear from the dashboards.
+
+The workspace setting `retentionDays` (Settings page) runs nightly at 03:15 UTC. It deletes
+sessions older than the window together with their recordings, then removes viewers who have no
+sessions left and have not been updated within the window. Raw player events are always
+pruned after `DEFAULT_EVENT_RETENTION_DAYS` (395), or sooner if the workspace window is
+shorter. Session aggregates keep the dashboards meaningful after that.
+
+### D41. Charts are dependency-free SVG
+
+The report charts are small React SVG components. Each chart has one series in a single
+validated blue, so no legend is needed. Each has a hover tooltip, an `aria-label` and a "Show
+as table" view, so no value is available only as a graphic. The SVG is drawn at its measured
+width, so axis text stays at a readable size. The demo seed adds 140 deterministic synthetic
+sessions (example.com viewers) so the reports are not empty.

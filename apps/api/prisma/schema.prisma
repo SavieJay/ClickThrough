@@ -92,6 +92,7 @@ model Workspace {
   webhooks     Webhook[]
   integrations Integration[]
   auditLogs    AuditLog[]
+  exports      ScheduledExport[]
 }
 
 model Membership {
@@ -404,6 +405,7 @@ model ViewSession {
   events         Event[]
 
   @@index([workspaceId, videoId, startedAt])
+  @@index([workspaceId, startedAt])
   @@index([viewerId])
 }
 
@@ -440,6 +442,65 @@ model Event {
 
   @@index([sessionId, ts])
   @@index([workspaceId, type, ts])
+  @@index([workspaceId, ts])
+}
+
+// ───────────────────────────────── Reporting exports ─────────────────────────────────
+
+enum ExportKind {
+  responses // one row per session with a column per question
+  sessions
+  viewers
+}
+
+enum ExportFrequency {
+  daily
+  weekly
+}
+
+/// A recurring CSV export delivered by email (signed download link) or webhook.
+model ScheduledExport {
+  id          String          @id @default(cuid())
+  workspaceId String
+  name        String
+  kind        ExportKind
+  videoId     String? // null = all videos
+  frequency   ExportFrequency
+  hourUtc     Int             @default(6)
+  weekday     Int? // 0-6 (Sunday = 0) for weekly
+  emails      String[]        @default([])
+  webhookUrl  String?
+  enabled     Boolean         @default(true)
+  nextRunAt   DateTime
+  lastRunAt   DateTime?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  runs        ExportRun[]
+
+  @@index([enabled, nextRunAt])
+  @@index([workspaceId])
+}
+
+/// One generated CSV file (scheduled or on demand).
+model ExportRun {
+  id          String           @id @default(cuid())
+  workspaceId String
+  scheduleId  String?
+  kind        ExportKind
+  videoId     String?
+  status      String           @default("running") // running | ready | failed
+  rows        Int              @default(0)
+  fileKey     String?
+  error       String?
+  rangeFrom   DateTime?
+  rangeTo     DateTime?
+  createdAt   DateTime         @default(now())
+  finishedAt  DateTime?
+  schedule    ScheduledExport? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
 }
 
 // ───────────────────────────────── AI (Genie) ─────────────────────────────────
