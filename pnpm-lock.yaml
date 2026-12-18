@@ -83,6 +83,9 @@ importers:
       pino:
         specifier: ^10.4.0
         version: 10.4.0
+      postcss:
+        specifier: ^8.5.35
+        version: 8.5.35
       undici:
         specifier: ^8.14.1
         version: 8.14.1

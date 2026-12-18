@@ -15,6 +15,7 @@ import authRoutes from './routes/auth';
 import oauthRoutes from './routes/oauth';
 import workspaceRoutes from './routes/workspaces';
 import videoRoutes from './routes/videos';
+import editorRoutes from './routes/editor';
 import mediaRoutes, { localUploadRoutes } from './routes/media';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
@@ -113,6 +114,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(oauthRoutes, { prefix: '/auth/oauth' });
       await v1.register(workspaceRoutes(mailer));
       await v1.register(videoRoutes);
+      await v1.register(editorRoutes);
       await v1.register(localUploadRoutes);
     },
     { prefix: '/v1' },

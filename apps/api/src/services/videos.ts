@@ -2,6 +2,7 @@ import type { Folder, Tag, Video, VideoTag } from '@prisma/client';
 import type { CaptionTrack, PlayableSource } from '@clickthrough/shared';
 import { adapterFor } from '../sources';
 import { signedMediaUrl } from '../lib/media-url';
+import { publicSettings } from './editor';
 
 type VideoWithRelations = Video & {
   tags?: (VideoTag & { tag: Tag })[];
@@ -68,7 +69,7 @@ export function toVideoDTO(v: VideoWithRelations): VideoDTO {
     publishedAt: v.publishedAt,
     version: v.version,
     isTemplate: v.isTemplate,
-    settings: v.settings,
+    settings: publicSettings(v.settings),
     theme: v.theme,
     interactionCount: v._count?.interactions,
     viewCount: v._count?.sessions,

@@ -52,6 +52,9 @@ export class Client {
   post(url: string, body?: object) {
     return this.h(this.agent.post(url)).send(body ?? {});
   }
+  put(url: string, body?: object) {
+    return this.h(this.agent.put(url)).send(body ?? {});
+  }
   patch(url: string, body?: object) {
     return this.h(this.agent.patch(url)).send(body ?? {});
   }

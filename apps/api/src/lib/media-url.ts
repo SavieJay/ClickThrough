@@ -27,6 +27,9 @@ export function signedMediaBase(videoId: string, ttlSec = env().MEDIA_URL_TTL_SE
 export function signedMediaUrl(videoId: string, relPath: string | null | undefined): string | null {
   if (!relPath) return null;
   if (/^https?:\/\//.test(relPath)) return relPath; // already absolute (external thumbnail etc.)
+  // `@{otherVideoId}/path` points at another video's files (duplicates share media).
+  const shared = /^@([A-Za-z0-9_-]+)\/(.+)$/.exec(relPath);
+  if (shared) return signedMediaBase(shared[1]!) + shared[2]!;
   return signedMediaBase(videoId) + relPath.replace(/^\/+/, '');
 }
 
