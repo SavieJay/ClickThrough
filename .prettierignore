@@ -8,3 +8,4 @@ playwright-report
 test-results
 .storage*
 apps/api/test/.fixtures
+apps/web/public/embed.js

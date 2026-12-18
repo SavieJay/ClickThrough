@@ -1,5 +1,5 @@
 import type { Interaction, InteractionConfig } from './interactions';
-import { isQuestion } from './interactions';
+const isQuestion = (type: string) => type.startsWith('question.');
 
 export interface ScoreResult {
   /** null when the question has no correct answer defined (ungraded). */

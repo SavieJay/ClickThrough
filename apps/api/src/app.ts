@@ -17,6 +17,7 @@ import workspaceRoutes from './routes/workspaces';
 import videoRoutes from './routes/videos';
 import editorRoutes from './routes/editor';
 import mediaRoutes, { localUploadRoutes } from './routes/media';
+import publicRoutes from './routes/public';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
@@ -116,6 +117,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(videoRoutes);
       await v1.register(editorRoutes);
       await v1.register(localUploadRoutes);
+      await v1.register(publicRoutes);
     },
     { prefix: '/v1' },
   );

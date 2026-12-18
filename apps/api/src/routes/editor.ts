@@ -13,7 +13,7 @@ import {
 } from '@clickthrough/shared';
 import { z } from 'zod';
 import { env } from '../lib/env';
-import { hashPassword, hmacSha256, publicId, safeEqual } from '../lib/crypto';
+import { hashPassword, publicId } from '../lib/crypto';
 import { parse } from '../lib/validate';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { auditActor, requireWorkspace } from '../plugins/auth';
@@ -23,14 +23,9 @@ import { toVideoDTO } from '../services/videos';
 import { branchIssues, loadEditorDoc, newId, remapDoc, saveEditorDoc } from '../services/editor';
 
 /** Viewer link tokens: `vt=<viewerId>.<sig>` identifies a viewer from a personalized link. */
-export function viewerLinkToken(viewerId: string): string {
-  return `${viewerId}.${hmacSha256(env().MASTER_KEY, `viewer-link:${viewerId}`).slice(0, 24)}`;
-}
-export function verifyViewerLinkToken(token: string): string | null {
-  const [id, sig] = token.split('.');
-  if (!id || !sig) return null;
-  return safeEqual(sig, hmacSha256(env().MASTER_KEY, `viewer-link:${id}`).slice(0, 24)) ? id : null;
-}
+export { viewerLinkToken, verifyViewerLinkToken } from '../lib/tokens';
+import { viewerLinkToken } from '../lib/tokens';
+import { buildManifest } from '../services/playback';
 
 async function copyContent(
   db: TenantDb,
@@ -254,6 +249,20 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
         { templateId },
       );
       return loadEditorDoc(req.ctx.db, target.id);
+    },
+  );
+
+  /** The player manifest for an unpublished preview (no answer keys are stripped: authors only). */
+  app.get<{ Params: { id: string } }>(
+    '/videos/:id/preview-manifest',
+    { preHandler: requireWorkspace('video:read') },
+    async (req) => {
+      const v = await req.ctx.db.video.findFirst({ where: { id: req.params.id, deletedAt: null } });
+      if (!v) throw notFound('Video');
+      if (v.status !== 'ready') throw conflict('The video is still processing');
+      const m = await buildManifest(v, null);
+      const doc = await loadEditorDoc(req.ctx.db, v.id);
+      return { ...m, interactions: doc.interactions };
     },
   );
 

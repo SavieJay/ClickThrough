@@ -6,6 +6,7 @@ import globals from 'globals';
 export default tseslint.config(
   {
     ignores: [
+      'apps/web/public/embed.js',
       '**/node_modules/**',
       '**/dist/**',
       '**/.next/**',

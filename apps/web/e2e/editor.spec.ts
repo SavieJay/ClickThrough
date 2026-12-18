@@ -65,6 +65,12 @@ test('build an interactive video: question, scenes, branch, settings', async ({ 
   await expect(page.getByTestId('branch-graph').getByText('Left')).toBeVisible();
   await expect(page.getByText('No branching problems found.')).toBeVisible();
 
+  // Preview plays the draft with the real player.
+  await page.getByRole('button', { name: 'Preview' }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview' });
+  await expect(preview.getByRole('region', { name: /Interactive video/ })).toBeVisible();
+  await preview.getByRole('button', { name: 'Close' }).first().click();
+
   // Publish.
   await page.getByRole('button', { name: 'Publish' }).click();
   const share = page.getByRole('dialog', { name: 'Publish & share' });

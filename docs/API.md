@@ -121,3 +121,32 @@ interpreter — never `eval`. Custom CSS is sanitized and scoped to the player o
 
 `GET /media/{videoId}/{exp}/{sig}/{path}` — signed, expiring media delivery (HLS playlists,
 segments, thumbnails, sprites, captions). Supports `Range`. URLs come from the video endpoints.
+
+## Public playback (no login)
+
+These endpoints serve viewers. They take no cookies and no CSRF token. Each viewer session is
+proven by an HMAC `sessionToken` that `POST /v1/public/sessions` returns. Answer keys never
+leave the server: the manifest strips correct options, accepted answers and feedback, and grading
+happens in `…/responses`.
+
+| Method | Path                                         | Notes                                                                                    |
+| ------ | -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| GET    | `/v1/public/videos/:publicId`                | Player manifest. `?vt=` personalized-link token, `?at=` / `x-access-token` unlock token. |
+| GET    | `/v1/public/videos/:publicId/embed-policy`   | `{ frameAncestors }`, used by the web proxy to build the CSP.                            |
+| POST   | `/v1/public/videos/:publicId/unlock`         | `{ password }` → `{ accessToken }` (12 h). Limited to 10/min.                            |
+| POST   | `/v1/public/sessions`                        | `{ publicId, accessToken?, viewerToken?, params, locale?, referrer?, embedded? }` → 201. |
+| POST   | `/v1/events`                                 | Batch of ≤100 typed events. JSON or `text/plain` (sendBeacon). Idempotent by event id.   |
+| POST   | `/v1/public/sessions/:id/responses`          | `{ sessionToken, interactionId, answer, timecode }` → grading result.                    |
+| POST   | `/v1/public/sessions/:id/identify`           | `{ sessionToken, email, name? }`, merged into the workspace's viewer by email.           |
+| POST   | `/v1/public/sessions/:id/recordings`         | Raw audio, video or PNG body (≤60 MB, magic bytes checked) → `{ fileKey }`.              |
+| GET    | `/v1/public/sessions/:id/certificate?token=` | PDF certificate when enabled, the session is complete and the pass rule is met.          |
+
+Error codes include:
+
+- `password_required` (401), `wrong_password` (401) and `expired` (410);
+- `identity_required` (403) and `attempts_exhausted` (403);
+- 409 when a question has no attempts left;
+- `payments_not_configured` (501) for payment gates, until Phase 8.
+
+Authors can play an unpublished draft with the answer keys in place through
+`GET /v1/videos/:id/preview-manifest` (`video:read`).

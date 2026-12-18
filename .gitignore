@@ -15,3 +15,4 @@ next-env.d.ts
 apps/api/test/.fixtures
 apps/api/.storage-test
 dump.rdb
+apps/web/public/embed.js

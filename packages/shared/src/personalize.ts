@@ -1,4 +1,4 @@
-import { lookupPath } from './rules';
+import { lookupPath } from './rules-engine';
 
 /**
  * Merge tags: `{{viewer.first_name}}`, `{{account.company | your team}}`, `{{param.utm_source}}`.

@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
-    "build": "next build",
+    "dev": "pnpm prepare:embed && next dev -p 3000",
+    "build": "pnpm prepare:embed && next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test --trace off"
+    "test:e2e": "playwright test --trace off",
+    "prepare:embed": "pnpm --filter @clickthrough/player build && node scripts/copy-embed.mjs"
   },
   "dependencies": {
     "@clickthrough/player": "workspace:*",

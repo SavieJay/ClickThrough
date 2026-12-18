@@ -3,7 +3,17 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Copy, LayoutTemplate, Pause, Play, Redo2, Share2, Undo2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Copy,
+  Eye,
+  LayoutTemplate,
+  Pause,
+  Play,
+  Redo2,
+  Share2,
+  Undo2,
+} from 'lucide-react';
 import {
   parseSettings,
   parseTheme,
@@ -27,6 +37,7 @@ import { SettingsPanel } from '@/components/editor/settings-panel';
 import { ThemePanel } from '@/components/editor/theme-panel';
 import { BranchGraph, BranchingPanel } from '@/components/editor/branching-panel';
 import { ShareDialog, TemplatesDialog } from '@/components/editor/share-dialog';
+import { PreviewDialog } from '@/components/editor/preview-dialog';
 
 interface EditorResponse {
   version: number;
@@ -84,6 +95,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
   const [view, setView] = useState<'video' | 'graph'>('video');
   const [share, setShare] = useState(false);
   const [templates, setTemplates] = useState(false);
+  const [preview, setPreview] = useState(false);
   const controller = useRef<MediaController | null>(null);
   const ready = useEditor((s) => s.videoId === id && !!s.doc);
   const playing = useEditor((s) => s.playing);
@@ -293,6 +305,14 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
           <Button variant="ghost" size="sm" onClick={() => void duplicateVideo(true)}>
             Save as template
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setPreview(true)}
+            disabled={video.status !== 'ready'}
+          >
+            <Eye className="h-4 w-4" /> Preview
+          </Button>
           <Button size="sm" onClick={() => setShare(true)}>
             <Share2 className="h-4 w-4" /> {video.published ? 'Share' : 'Publish'}
           </Button>
@@ -410,6 +430,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
         onChanged={(p) => setVideo((v) => (v ? { ...v, ...p } : v))}
         flush={flush}
       />
+      <PreviewDialog open={preview} onClose={() => setPreview(false)} videoId={id} flush={flush} />
       <TemplatesDialog
         open={templates}
         onClose={() => setTemplates(false)}

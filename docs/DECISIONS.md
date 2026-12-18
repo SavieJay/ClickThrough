@@ -134,3 +134,46 @@ own name.
   available from the accessible scene list and the inspector.
 - Seeded demo videos stream a public HLS test stream. In sandboxes without internet access the
   editor shows "Playback error" for them; uploaded videos play from local storage.
+
+### D23. Grading happens on the server; the manifest has no answer keys
+
+The public manifest strips correct flags, accepted answers and feedback. The player submits each
+answer and shows the result the server returns. Only the editor preview grades locally, using
+the author-only preview manifest, and it records nothing.
+
+### D24. Cookie-less viewer sessions
+
+Viewer sessions are identified by an HMAC-signed token kept in memory. The player sets no
+cookies. Events that have not been sent yet are buffered in `localStorage` under `ct_events_*`;
+they contain no identity data. If a theme enables the consent banner, the player tracks nothing
+until the viewer accepts. `maxAttempts` only applies to identified viewers (personalized links
+or email gates), because anonymous viewers cannot be told apart.
+
+### D25. Event ingestion is synchronous and idempotent (for now)
+
+`POST /v1/events` validates each batch, drops event ids it already holds, and updates session
+aggregates using only the new events. Watched seconds come from heartbeats, capped at 15 s per
+heartbeat. Phase 6 moves this behind a queue without changing the contract. Beacons are sent as
+`text/plain` so the browser does not need a CORS preflight.
+
+### D26. Embeds and CSP
+
+`/v/:id` and `/embed/:id` get a per-video `frame-ancestors` CSP from a Next.js proxy, built from
+the video's domain allowlist. Responses are cached for 60 s. If the API cannot be reached, the
+proxy allows framing (fail open), because the API still refuses to serve an unpublished or
+expired video. The dashboard can never be framed. The script embed (`/embed.js`, 1.2 KB gzipped)
+only injects iframes and relays postMessage events. The player never runs in the host page's
+DOM.
+
+### D27. Player bundle
+
+The player is plain TypeScript and DOM, with no framework. The SDK entry has to stay under
+40 KB gzipped, and a unit test enforces this. hls.js and the YouTube, Vimeo and Wistia adapters
+are loaded only when a video needs them. The player imports only zod-free modules from
+`@clickthrough/shared`.
+
+Limits:
+
+- Only enter animations are applied.
+- Certificates support Latin-1 text only (other characters print as `?`).
+- Payment gates return 501 until billing exists (Phase 8).
