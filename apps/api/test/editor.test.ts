@@ -81,7 +81,8 @@ describe('editor document', () => {
       })
       .expect(200);
     expect(saved.body.version).toBe(2);
-    expect(saved.body.branchIssues.map((i: { code: string }) => i.code)).toEqual(['dead_end']);
+    // Scene B runs to the end of the timeline, so it ends the video naturally (no dead end).
+    expect(saved.body.branchIssues).toEqual([]);
 
     const loaded = (await c.get(`/v1/videos/${v.id}/editor`).expect(200)).body;
     expect(loaded.interactions).toHaveLength(1);

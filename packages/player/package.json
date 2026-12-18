@@ -11,5 +11,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@clickthrough/shared": "workspace:*",
+    "hls.js": "^1.7.5"
   }
 }

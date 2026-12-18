@@ -41,3 +41,15 @@ export async function signUp(page: Page, prefix = 'e2e') {
   await page.getByRole('heading', { name: 'Videos' }).waitFor();
   return email;
 }
+
+/** Upload the sample video from the library and wait until it is processed. */
+export async function uploadSample(page: Page) {
+  await page.getByRole('button', { name: 'Upload' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Upload videos' });
+  await dialog.locator('input[type=file]').setInputFiles(sampleVideo());
+  await dialog.getByText('Uploaded — processing').waitFor({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  const card = page.getByRole('link', { name: /e2e-sample/ });
+  await card.getByText('Ready').waitFor({ timeout: 60_000 });
+  return card;
+}

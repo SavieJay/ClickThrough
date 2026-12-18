@@ -100,3 +100,37 @@ A retention job (Phase 6) purges media and rows after the workspace retention pe
 with keyframes every 2 seconds. Sprite sheet of ≤100 tiles with a WebVTT index for scrub previews.
 Embedded text subtitles are extracted to WebVTT; otherwise the pluggable
 `TranscriptionProvider` (no-op by default) may generate captions.
+
+### D19. The editor saves whole documents
+
+The editor keeps the full document (interactions, scenes, edges, settings, theme) in a client
+store and autosaves it 1.2 s after edits settle with `PUT /editor` and the loaded `version`.
+The server replaces children in one transaction and bumps the version; a stale version gets
+`409` and the editor stops and asks to reload instead of merging. Simpler and safer than
+per-field patches, and it makes undo/redo a purely client-side history (100 steps; rapid
+edits to the same field coalesce into one step).
+
+### D20. Scenes that reach the end of the timeline are terminal
+
+Branch validation reports a scene with no way out as a dead end, except the scene(s) with the
+latest end time: playback ends there naturally. Dead ends are warnings; missing start scene,
+several start scenes, broken targets and bad ranges are errors and block publishing.
+
+### D21. Neutral embed naming
+
+The script embed uses `<div data-clickthrough-id="…">` with `/embed.js`, and the iframe uses
+`/embed/:publicId`. The spec's example attribute name belongs to another product, so we use our
+own name.
+
+### D22. Editor details
+
+- Freehand drawings are stored as SVG path data in a 0–100 viewBox relative to the element's box,
+  validated by a strict path-character regex.
+- Hotspot motion uses keyframes; dragging a hotspot that has keyframes edits (or inserts) the
+  keyframe at the playhead.
+- Branches are edges from an answer option to a scene, from a scene to the next scene ("then"),
+  or implicit from button/hotspot "Go to scene" actions (shown dashed in the graph).
+- The branch graph (React Flow) is excluded from automated axe checks; every action in it is also
+  available from the accessible scene list and the inspector.
+- Seeded demo videos stream a public HLS test stream. In sandboxes without internet access the
+  editor shows "Playback error" for them; uploaded videos play from local storage.

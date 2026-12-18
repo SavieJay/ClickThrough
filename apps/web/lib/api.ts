@@ -58,3 +58,27 @@ export async function api<T = unknown>(
   }
   return data as T;
 }
+
+/** Like api() but returns the raw response text (e.g. CSV downloads). */
+export async function apiText(path: string, body: unknown): Promise<string> {
+  const headers = new Headers({ 'content-type': 'application/json' });
+  if (csrfToken) headers.set('x-csrf-token', csrfToken);
+  if (workspaceId) headers.set('x-workspace-id', workspaceId);
+  const res = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let err: { code?: string; message?: string; details?: unknown } = {};
+    try {
+      err = (JSON.parse(text) as { error?: typeof err }).error ?? {};
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, err.code ?? 'error', err.message ?? res.statusText, err.details);
+  }
+  return text;
+}

@@ -78,6 +78,33 @@ List endpoints that paginate return `{ data, nextCursor }`.
 
 Allowed types: MP4/M4V, MOV, WebM, MKV, AVI. Max size `MAX_UPLOAD_BYTES` (default 5 GB).
 
+## Editor
+
+The editor saves the whole interactive document at once, with optimistic concurrency.
+
+| Method | Path                                         | Permission      | Notes                                                                                    |
+| ------ | -------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------- |
+| GET    | `/v1/videos/:id/editor`                      | `video:read`    | `{ version, interactions, scenes, edges, settings, theme, branchIssues }`                |
+| PUT    | `/v1/videos/:id/editor`                      | `video:write`   | Body = document + the `version` you loaded. `409` with `currentVersion` if stale         |
+| POST   | `/v1/videos/:id/publish`                     | `video:publish` | Requires status `ready` and no branching errors. Returns the video + `shareUrl`          |
+| POST   | `/v1/videos/:id/unpublish`                   | `video:publish` |                                                                                          |
+| PUT    | `/v1/videos/:id/password`                    | `video:write`   | `{ password: string \| null }` — stored hashed                                           |
+| POST   | `/v1/videos/:id/duplicate`                   | `video:write`   | `{ asTemplate? }` — copies interactions/scenes/settings; media is shared, not re-encoded |
+| GET    | `/v1/templates`                              | `video:read`    | Built-in templates plus the workspace's own                                              |
+| POST   | `/v1/videos/:id/apply-template`              | `video:write`   | `{ templateId }` — appends the template's elements                                       |
+| POST   | `/v1/videos/:id/personalized-links`          | `video:write`   | `{ csv }` with `email` or `external_id` column → CSV with a `link` column (`?vt=` token) |
+| GET    | `/v1/videos/:id/interactions`                | `video:read`    | Convenience CRUD for single interactions                                                 |
+| POST   | `/v1/videos/:id/interactions`                | `video:write`   |                                                                                          |
+| PATCH  | `/v1/videos/:id/interactions/:interactionId` | `video:write`   |                                                                                          |
+| DELETE | `/v1/videos/:id/interactions/:interactionId` | `video:write`   |                                                                                          |
+
+Interaction, scene, edge, settings and theme shapes are the zod schemas in
+`packages/shared/src/{interactions,schemas/editor,settings,rules}.ts`. Every interaction is
+`{ id, type, title, sceneId, startTime, endTime, pauseVideo, x, y, width, height, style, config,
+conditions, zIndex }` with geometry in percent of the video frame and a type-specific `config`.
+Conditions use the JSON rules format (`{ all|any|not, fact, op, value }`) evaluated by a safe
+interpreter — never `eval`. Custom CSS is sanitized and scoped to the player on save.
+
 ## Folders & tags
 
 | Method | Path              | Permission    |

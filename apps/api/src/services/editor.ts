@@ -321,7 +321,10 @@ export async function saveEditorDoc(
 /** Branch issues for the document currently stored. */
 export function branchIssues(doc: Awaited<ReturnType<typeof loadEditorDoc>>) {
   const byInteraction = Object.fromEntries(doc.interactions.map((i) => [i.id, i.sceneId]));
-  return validateBranches(doc.scenes, doc.edges, byInteraction);
+  // The scene(s) running to the end of the timeline end the video naturally: not dead ends.
+  const lastEnd = Math.max(0, ...doc.scenes.map((s) => s.endTime));
+  const terminal = doc.scenes.filter((s) => s.endTime >= lastEnd).map((s) => s.id);
+  return validateBranches(doc.scenes, doc.edges, byInteraction, terminal);
 }
 
 /**

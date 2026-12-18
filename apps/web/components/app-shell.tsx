@@ -17,6 +17,13 @@ const NAV = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { me, workspace, switchWorkspace, logout } = useSession();
   const pathname = usePathname();
+  // The editor is a full-screen workspace of its own.
+  if (/^\/app\/videos\/[^/]+\/edit$/.test(pathname))
+    return (
+      <main id="main" className="h-screen">
+        {children}
+      </main>
+    );
   return (
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:p-2">

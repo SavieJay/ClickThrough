@@ -2,12 +2,12 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDuration, type Video } from '@/lib/types';
 import { StatusBadge } from '@/components/library/status-badge';
 import { Preview } from '@/components/library/preview';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 
 export default function VideoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -35,6 +35,9 @@ export default function VideoPage({ params }: { params: Promise<{ id: string }> 
       <div className="flex items-center gap-3">
         <h1 className="text-2xl font-semibold">{video.title}</h1>
         <StatusBadge status={video.status} />
+        <Link href={`/app/videos/${id}/edit`} className={buttonVariants({ className: 'ml-auto' })}>
+          <Pencil className="h-4 w-4" aria-hidden /> Edit interactions
+        </Link>
       </div>
       <div className="mt-6 overflow-hidden rounded-lg border border-border">
         {video.playback ? (
