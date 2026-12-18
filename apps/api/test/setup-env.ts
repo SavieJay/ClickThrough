@@ -7,3 +7,5 @@ process.env.RATE_LIMIT_DISABLED = 'true';
 process.env.LOG_LEVEL = 'silent';
 process.env.STORAGE_DRIVER = 'local';
 process.env.LOCAL_STORAGE_DIR = '.storage-test';
+process.env.API_ORIGIN = 'http://localhost:4000';
+process.env.QUEUE_PREFIX = 'ct-test';

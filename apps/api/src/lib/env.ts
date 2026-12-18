@@ -41,6 +41,26 @@ export const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_FORCE_PATH_STYLE: bool,
   LOCAL_STORAGE_DIR: z.string().default('.storage'),
+  MAX_UPLOAD_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(5 * 1024 ** 3),
+  MAX_IMPORT_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(2 * 1024 ** 3),
+  MEDIA_URL_TTL_SEC: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(6 * 60 * 60),
+  YOUTUBE_API_KEY: z.string().optional(),
+  QUEUE_PREFIX: z.string().default('ct'),
+  WORKER_HEALTH_PORT: z.coerce.number().int().default(4001),
+  FFMPEG_PATH: z.string().default('ffmpeg'),
+  FFPROBE_PATH: z.string().default('ffprobe'),
 
   // OAuth (optional; providers are disabled when unset)
   GOOGLE_CLIENT_ID: z.string().optional(),

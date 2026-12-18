@@ -6,3 +6,5 @@ pnpm-lock.yaml
 apps/api/prisma/migrations
 playwright-report
 test-results
+.storage*
+apps/api/test/.fixtures

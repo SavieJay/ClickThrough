@@ -14,6 +14,8 @@ export default tseslint.config(
       'apps/api/prisma/migrations/**',
       '**/playwright-report/**',
       '**/test-results/**',
+      '**/.storage*/**',
+      '**/.fixtures/**',
     ],
   },
   js.configs.recommended,

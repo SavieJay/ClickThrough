@@ -6,7 +6,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @clickthrough/api --filter @clickthrough/web dev",
+    "dev": "pnpm --parallel --filter @clickthrough/api --filter @clickthrough/web run \"/^dev/\"",
     "build": "pnpm -r build",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",

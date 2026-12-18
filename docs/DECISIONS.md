@@ -61,3 +61,42 @@ their own; a workspace must always keep an owner. API key scopes map onto the sa
 
 `POST /v1/invitations` returns the raw token when `NODE_ENV !== 'production'` to make local and
 E2E testing possible without an SMTP server. Production only emails it.
+
+### D13. Local storage driver for dev/test
+
+MinIO is the default in Docker Compose, but `STORAGE_DRIVER=local` writes to disk and emulates
+presigned multipart uploads: part URLs point at `PUT /v1/uploads/local/:token` (HMAC-signed,
+expiring). This keeps the browser upload path identical (presigned PUT per part → ETag →
+complete) and lets tests run the full pipeline without S3.
+
+### D14. Signed media URLs carry the signature in the path
+
+`/media/{videoId}/{exp}/{sig}/hls/master.m3u8`. Relative segment and variant URIs inside HLS
+playlists resolve under the same signed prefix, so no playlist rewriting is needed, and the
+expiry is rounded to the hour so URLs are CDN-cacheable. The original upload is never served.
+With S3 the endpoint 302-redirects to a short-lived presigned GET.
+
+### D15. Third-party sources play in their own players
+
+YouTube, Vimeo and Wistia are not downloaded (terms of service). We store the provider id,
+fetch oEmbed metadata, and the player wraps the provider's official player API. YouTube oEmbed
+has no duration; set `YOUTUBE_API_KEY` to fetch it from the Data API, otherwise the editor reports
+it once the player loads.
+
+### D16. URL imports are copied and transcoded; HLS URLs stream from source
+
+A direct file URL (or presigned S3 URL) is downloaded by the worker through the SSRF-safe fetcher
+(public IPs only, connection pinned to the validated address, redirects re-validated, size cap)
+and run through the same pipeline as uploads. `.m3u8` URLs are played directly.
+
+### D17. Video deletes are soft
+
+`DELETE /v1/videos/:id` sets `deletedAt` and unpublishes, so viewer reports survive.
+A retention job (Phase 6) purges media and rows after the workspace retention period.
+
+### D18. HLS ladder
+
+360p/540p/720p/1080p (only rungs at or below the source height), H.264 + AAC, 4-second segments
+with keyframes every 2 seconds. Sprite sheet of ≤100 tiles with a WebVTT index for scrub previews.
+Embedded text subtitles are extracted to WebVTT; otherwise the pluggable
+`TranscriptionProvider` (no-op by default) may generate captions.

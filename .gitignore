@@ -12,3 +12,5 @@ test-results
 apps/api/.storage
 next-env.d.ts
 *.tsbuildinfo
+apps/api/test/.fixtures
+apps/api/.storage-test

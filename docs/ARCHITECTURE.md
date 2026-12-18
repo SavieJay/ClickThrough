@@ -59,3 +59,32 @@ See `apps/api/prisma/schema.prisma`. Highlights:
 | api     | `apps/api/src/server.ts` | HTTP API, auth, ingestion, graceful shutdown    |
 | worker  | `apps/api/src/worker.ts` | Transcoding, aggregation, webhooks, exports     |
 | web     | `apps/web`               | Dashboard, editor, hosted player `/v/:publicId` |
+
+## Video ingestion
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as API
+  participant S as Storage (S3/MinIO)
+  participant Q as Redis (BullMQ)
+  participant W as Worker
+  B->>A: POST /videos/uploads (name, size, type)
+  A->>S: CreateMultipartUpload
+  A-->>B: videoId, partSize, presigned part URLs
+  loop each part (3 in parallel, retried)
+    B->>S: PUT part → ETag
+  end
+  B->>A: POST /videos/:id/upload/complete (ETags)
+  A->>S: CompleteMultipartUpload
+  A->>Q: enqueue media job
+  W->>S: download original
+  W->>W: ffprobe → HLS ladder, thumbnail, sprite+VTT, captions
+  W->>S: upload outputs under videos/{id}/
+  W->>A: (DB) status=ready, duration, manifest
+  B->>A: GET /media/{id}/{exp}/{sig}/hls/master.m3u8
+```
+
+Source adapters (`apps/api/src/sources`) implement `getMetadata()` and `getPlayableSource()` per
+source type; the player package implements the matching client-side bindings.
+Failed jobs retry 3× with exponential backoff, then land in the `dead-letter` queue.

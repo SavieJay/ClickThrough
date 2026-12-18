@@ -1,1 +1,63 @@
-export {};
+import { createServer } from 'node:http';
+import { Worker, type Job } from 'bullmq';
+import pino from 'pino';
+import { env } from './lib/env';
+import { redis, disconnectRedis } from './lib/redis';
+import { disconnectDb } from './lib/db';
+import { QUEUES, queue, closeQueues, type MediaJob } from './lib/queue';
+import { processVideo } from './jobs/media';
+
+const log = pino({ level: env().LOG_LEVEL, name: 'worker' });
+
+type Processor = (job: Job) => Promise<unknown>;
+
+/** Registered job handlers per queue. Later phases add events, webhooks, exports, ai. */
+export const processors: Partial<Record<string, Processor>> = {
+  [QUEUES.media]: (job) => processVideo((job.data as MediaJob).videoId),
+};
+
+function start() {
+  const e = env();
+  const workers = Object.entries(processors).map(([name, fn]) => {
+    const w = new Worker(name, fn!, {
+      connection: redis(),
+      prefix: e.QUEUE_PREFIX,
+      concurrency: name === QUEUES.media ? 1 : 10,
+    });
+    w.on('completed', (job) => log.info({ queue: name, jobId: job.id }, 'job completed'));
+    w.on('failed', async (job, err) => {
+      log.error({ queue: name, jobId: job?.id, err: err.message }, 'job failed');
+      // After the final attempt, park the job in the dead-letter queue for inspection/replay.
+      if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+        await queue(QUEUES.deadLetter).add('dead', {
+          queue: name,
+          name: job.name,
+          data: job.data,
+          error: err.message,
+        });
+      }
+    });
+    return w;
+  });
+  log.info({ queues: Object.keys(processors) }, 'worker started');
+
+  // Liveness/readiness endpoint for orchestrators.
+  const health = createServer((req, res) => {
+    const ok = workers.every((w) => w.isRunning());
+    res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ status: ok ? 'ok' : 'down', queues: Object.keys(processors) }));
+  }).listen(e.WORKER_HEALTH_PORT);
+
+  const shutdown = async () => {
+    log.info('worker shutting down');
+    health.close();
+    await Promise.all(workers.map((w) => w.close())); // waits for active jobs
+    await closeQueues();
+    await Promise.all([disconnectDb(), disconnectRedis()]);
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown());
+  process.on('SIGINT', () => void shutdown());
+}
+
+if (process.argv[1] && /worker\.(ts|js)$/.test(process.argv[1])) start();

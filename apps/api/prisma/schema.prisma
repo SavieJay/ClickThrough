@@ -254,6 +254,9 @@ model Video {
   sourceType     VideoSourceType
   sourceUrl      String? // original URL for imports
   sourceRef      String? // provider id (YouTube id etc.) or storage key of original
+  uploadId       String? // in-progress multipart upload id
+  sizeBytes      BigInt?
+  mimeType       String?
   status         VideoStatus     @default(draft)
   statusMessage  String?
   durationSec    Float?

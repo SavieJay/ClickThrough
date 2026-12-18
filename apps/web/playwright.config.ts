@@ -17,6 +17,12 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      command: 'pnpm --filter @clickthrough/api dev:worker',
+      url: 'http://localhost:4001/',
+      reuseExistingServer: true,
+      timeout: 60_000,
+    },
+    {
       command: 'pnpm --filter @clickthrough/web dev',
       url: 'http://localhost:3000',
       reuseExistingServer: true,

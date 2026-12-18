@@ -14,6 +14,8 @@ import healthRoutes from './routes/health';
 import authRoutes from './routes/auth';
 import oauthRoutes from './routes/oauth';
 import workspaceRoutes from './routes/workspaces';
+import videoRoutes from './routes/videos';
+import mediaRoutes, { localUploadRoutes } from './routes/media';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
@@ -38,6 +40,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
           },
     trustProxy: true,
     bodyLimit: 1024 * 1024,
+    routerOptions: { maxParamLength: 1024 },
     genReqId: () => crypto.randomUUID(),
   });
   const mailer = opts.mailer ?? new ConsoleMailer(app.log);
@@ -49,6 +52,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   await app.register(cors, {
     origin: (origin, cb) => cb(null, !origin || origin === e.WEB_ORIGIN),
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: [
       'content-type',
       'authorization',
@@ -56,6 +60,8 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       'x-workspace-id',
       'idempotency-key',
     ],
+    // Browsers need ETag from part uploads to complete a multipart upload.
+    exposedHeaders: ['etag'],
   });
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -100,11 +106,14 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   });
 
   await app.register(healthRoutes);
+  await app.register(mediaRoutes);
   await app.register(
     async (v1) => {
       await v1.register(authRoutes, { prefix: '/auth' });
       await v1.register(oauthRoutes, { prefix: '/auth/oauth' });
       await v1.register(workspaceRoutes(mailer));
+      await v1.register(videoRoutes);
+      await v1.register(localUploadRoutes);
     },
     { prefix: '/v1' },
   );

@@ -53,3 +53,44 @@ Errors: `{ "error": { "code": "forbidden", "message": "...", "details": ... } }`
 | GET    | `/v1/audit-logs?limit&cursor&action` | `audit:read`                           |
 
 List endpoints that paginate return `{ data, nextCursor }`.
+
+## Videos
+
+| Method | Path                       | Permission     | Notes                                                                                              |
+| ------ | -------------------------- | -------------- | -------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/videos`               | `video:read`   | `search, folderId (or "none"), tagId, status, sort, limit, cursor`                                 |
+| GET    | `/v1/videos/:id`           | `video:read`   | Includes `playback` (signed HLS URL or provider id), signed thumbnail/sprite/caption URLs          |
+| PATCH  | `/v1/videos/:id`           | `video:write`  | `title, description, folderId, durationSec, tagIds`                                                |
+| DELETE | `/v1/videos/:id`           | `video:delete` | Soft delete                                                                                        |
+| POST   | `/v1/videos/bulk`          | `video:write`  | `{ action: move\|tag\|untag\|delete, ids, folderId?, tagId? }`                                     |
+| POST   | `/v1/videos/import`        | `video:write`  | `{ url, title?, folderId? }` — YouTube, Vimeo, Wistia, MP4/MOV/WebM URL, `.m3u8`, presigned S3 URL |
+| POST   | `/v1/videos/:id/reprocess` | `video:write`  | Re-run transcoding                                                                                 |
+
+### Uploading
+
+1. `POST /v1/videos/uploads` `{ filename, size, contentType, title?, folderId? }` →
+   `{ videoId, partSize, totalParts, parts: [{ partNumber, url }] }` (first 20 part URLs).
+2. `PUT` each slice of the file (`partSize` bytes) to its URL. Keep the `ETag` response header.
+   Get more URLs with `POST /v1/videos/:id/upload/parts` `{ partNumbers }`.
+3. `POST /v1/videos/:id/upload/complete` `{ parts: [{ partNumber, etag }] }` → status `processing`.
+4. To resume, `GET /v1/videos/:id/upload` returns `uploadedParts`; upload only the missing ones.
+   `POST /v1/videos/:id/upload/abort` cancels.
+
+Allowed types: MP4/M4V, MOV, WebM, MKV, AVI. Max size `MAX_UPLOAD_BYTES` (default 5 GB).
+
+## Folders & tags
+
+| Method | Path              | Permission    |
+| ------ | ----------------- | ------------- |
+| GET    | `/v1/folders`     | `video:read`  |
+| POST   | `/v1/folders`     | `video:write` |
+| PATCH  | `/v1/folders/:id` | `video:write` |
+| DELETE | `/v1/folders/:id` | `video:write` |
+| GET    | `/v1/tags`        | `video:read`  |
+| POST   | `/v1/tags`        | `video:write` |
+| DELETE | `/v1/tags/:id`    | `video:write` |
+
+## Media
+
+`GET /media/{videoId}/{exp}/{sig}/{path}` — signed, expiring media delivery (HLS playlists,
+segments, thumbnails, sprites, captions). Supports `Range`. URLs come from the video endpoints.
