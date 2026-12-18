@@ -48,3 +48,10 @@ export async function enqueueMedia(videoId: string): Promise<void> {
     jobId: `media-${videoId}-${Date.now()}`,
   });
 }
+
+export type AiJob =
+  { kind: 'index'; videoId: string } | { kind: 'translate'; translationId: string };
+export async function enqueueAi(job: AiJob): Promise<void> {
+  const id = job.kind === 'index' ? `ai-index-${job.videoId}` : `ai-tr-${job.translationId}`;
+  await queue(QUEUES.ai).add(job.kind, job, { jobId: `${id}-${Date.now()}` });
+}

@@ -88,3 +88,34 @@ sequenceDiagram
 Source adapters (`apps/api/src/sources`) implement `getMetadata()` and `getPlayableSource()` per
 source type; the player package implements the matching client-side bindings.
 Failed jobs retry 3× with exponential backoff, then land in the `dead-letter` queue.
+
+## Genie (AI assistant)
+
+```mermaid
+flowchart LR
+  T[Transcript<br/>captions VTT or pasted text] --> C[chunkCues<br/>~600-char windows]
+  C --> E[EmbeddingProvider<br/>hash-512 or Voyage]
+  E --> V[(TranscriptChunk<br/>vector 512, HNSW)]
+  Q[Question] --> E2[embed query] --> K[k-NN by cosine<br/>WHERE workspaceId AND videoId]
+  V --> K --> L[LLMProvider<br/>Anthropic or offline]
+  L --> Z[zod-validated JSON]
+```
+
+- `apps/api/src/ai/llm.ts` defines `LLMProvider`. `AnthropicProvider` uses the official SDK:
+  - streaming requests;
+  - structured outputs (`output_config.format`);
+  - explicit `effort`;
+  - prompt caching on the instructions and the reference material;
+  - server-side refusal fallbacks.
+- `OfflineProvider` runs extractive heuristics with no network, so Genie works without a key and
+  tests are deterministic.
+- `apps/api/src/ai/genie.ts` holds indexing, retrieval, the tasks (answer, questions, chapters,
+  summary, rewrite, translate) and metering. Each call writes an `AiUsage` row, and the
+  per-plan monthly quota is checked before each call.
+- Transcripts get indexed in these cases:
+  - after the media pipeline produces captions (an `ai` queue job);
+  - when an author saves a transcript;
+  - on first use, if the embedding model has changed since the last index.
+- Translations run on the `ai` queue (`VideoTranslation`). The translated caption track is
+  written next to the original captions. The text overlay is applied to the viewer manifest
+  when the viewer asks for `?lang=`.

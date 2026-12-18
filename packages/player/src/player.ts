@@ -94,6 +94,9 @@ class Player implements PlayerHandle {
   private accessToken: string | null = null;
   private cues: Cue[] = [];
   private panel: HTMLElement | null = null;
+  /** Language of the interaction text (a server-side translation), null for the original. */
+  private contentLang: string | null = null;
+  private askLog: HTMLElement | null = null;
   private menu: HTMLElement | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private prog!: {
@@ -149,6 +152,7 @@ class Player implements PlayerHandle {
       return this.fatal(e);
     }
     this.root.setAttribute('aria-label', `${this.t('interactiveVideo')}: ${this.m.video.title}`);
+    this.contentLang = this.m.lang ?? null;
     this.applyTheme();
     this.rt = new Runtime(this.m, this.o.params ?? {});
     if (!this.o.preview) {
@@ -201,7 +205,11 @@ class Player implements PlayerHandle {
       /* storage blocked */
     }
     try {
-      return await this.client.manifest(id, { vt: this.o.viewerToken, at: this.accessToken });
+      return await this.client.manifest(id, {
+        vt: this.o.viewerToken,
+        at: this.accessToken,
+        lang: this.requestedLang(),
+      });
     } catch (e) {
       if (e instanceof PlayerApiError && e.code === 'password_required') {
         this.accessToken = await this.askPassword(id);
@@ -210,10 +218,18 @@ class Player implements PlayerHandle {
         } catch {
           /* ignore */
         }
-        return this.client.manifest(id, { vt: this.o.viewerToken, at: this.accessToken });
+        return this.client.manifest(id, {
+          vt: this.o.viewerToken,
+          at: this.accessToken,
+          lang: this.requestedLang(),
+        });
       }
       throw e;
     }
+  }
+
+  private requestedLang(): string | null {
+    return this.o.locale ?? (typeof navigator !== 'undefined' ? navigator.language : null);
   }
 
   private fatal(e: unknown) {
@@ -871,6 +887,20 @@ class Player implements PlayerHandle {
     };
     if (th.chapters && this.m.settings.chapters.length)
       bar.appendChild(menuBtn(this.t('chapters'), 'list', () => this.chaptersMenu()));
+    if (this.m.genie?.enabled && this.session)
+      bar.appendChild(
+        h(
+          'button',
+          {
+            class: 'ct-ctl',
+            type: 'button',
+            'aria-label': this.t('askGenie'),
+            title: this.t('askGenie'),
+            on: { click: () => this.toggleAsk() },
+          },
+          icon('ask'),
+        ),
+      );
     if (this.m.settings.transcriptPanel && this.m.hasTranscript)
       bar.appendChild(
         h(
@@ -1143,17 +1173,50 @@ class Player implements PlayerHandle {
   }
 
   private localeMenu() {
+    const items = new Map<string, string>();
+    for (const [code, l] of Object.entries(LOCALES)) items.set(code, l.name);
+    for (const tr of this.m.translations ?? [])
+      if (!items.has(tr.lang)) items.set(tr.lang, tr.label);
+    const current = this.contentLang ?? this.locale;
     return this.menuEl(
       this.t('language'),
-      Object.entries(LOCALES).map(([code, l]) => ({
-        label: l.name,
-        checked: code === this.locale,
-        run: () => this.setLocale(code),
+      [...items].map(([code, label]) => ({
+        label,
+        checked: code === current,
+        run: () => void this.setLocale(code),
       })),
     );
   }
 
-  private setLocale(code: string) {
+  /** Swap interaction text to a server-side translation (or back to the original). */
+  private async switchContent(code: string) {
+    if (this.o.manifest || !this.o.publicId) return;
+    const base = code.split('-')[0]!;
+    const has = (this.m.translations ?? []).some((t) => t.lang.split('-')[0] === base);
+    if (!has && !this.contentLang) return;
+    try {
+      const next = await this.client.manifest(this.o.publicId, {
+        vt: this.o.viewerToken,
+        at: this.accessToken,
+        lang: has ? code : null,
+      });
+      const byId = new Map(next.interactions.map((i) => [i.id, i]));
+      for (const it of this.m.interactions) {
+        const n = byId.get(it.id);
+        if (n) it.config = n.config;
+      }
+      this.m.settings.endScreen = next.settings.endScreen;
+      this.m.settings.chapters = next.settings.chapters;
+      this.m.lang = next.lang;
+      this.contentLang = next.lang;
+    } catch {
+      /* keep the current language */
+    }
+  }
+
+  private async setLocale(code: string) {
+    await this.switchContent(code);
+    if (this.m.hasTranscript) void this.loadTranscript(code);
     this.locale = resolveLocale(code);
     this.t = translator(this.locale);
     this.root.lang = this.locale;
@@ -1171,9 +1234,10 @@ class Player implements PlayerHandle {
 
   // ───────────────────────── transcript ─────────────────────────
 
-  private async loadTranscript() {
+  private async loadTranscript(lang = this.contentLang ?? this.locale) {
+    const base = lang.split('-')[0]!;
     const tr =
-      this.m.video.captions.find((c) => c.lang.startsWith(this.locale)) ?? this.m.video.captions[0];
+      this.m.video.captions.find((c) => c.lang.split('-')[0] === base) ?? this.m.video.captions[0];
     if (!tr) return;
     try {
       const res = await fetch(tr.url);
@@ -1185,9 +1249,10 @@ class Player implements PlayerHandle {
 
   private toggleTranscript() {
     if (this.panel) {
+      const wasTranscript = this.panel.dataset.panel !== 'ask';
       this.panel.remove();
       this.panel = null;
-      return;
+      if (wasTranscript) return;
     }
     const list = h('ol', {});
     const search = h('input', {
@@ -1240,6 +1305,82 @@ class Player implements PlayerHandle {
     );
     this.root.appendChild(this.panel);
     search.focus();
+  }
+
+  // ───────────────────────── Genie (viewer questions) ─────────────────────────
+
+  private toggleAsk() {
+    if (this.panel) {
+      const wasAsk = this.panel.dataset.panel === 'ask';
+      this.panel.remove();
+      this.panel = null;
+      if (wasAsk) return;
+    }
+    const log = (this.askLog ??= h('div', { class: 'ct-ask-log', 'aria-live': 'polite' }));
+    if (!log.childElementCount && this.m.genie?.greeting)
+      log.appendChild(h('p', { class: 'ct-ask-a' }, this.m.genie.greeting));
+    const input = h('input', {
+      type: 'text',
+      class: 'ct-input',
+      maxlength: 300,
+      'aria-label': this.t('askPlaceholder'),
+      placeholder: this.t('askPlaceholder'),
+    });
+    const btn = h('button', { class: 'ct-btn', type: 'submit' }, this.t('ask'));
+    const form = h('form', { class: 'ct-ask-form' }, input, btn);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (q.length < 2 || !this.session) return;
+      input.value = '';
+      btn.disabled = true;
+      log.appendChild(h('p', { class: 'ct-ask-q' }, q));
+      const pending = h('p', { class: 'ct-ask-a' }, this.t('thinking'));
+      log.appendChild(pending);
+      try {
+        const r = await this.client.ask(this.session, q);
+        const links = r.citations.map((c) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'ct-chip',
+              'aria-label': `${this.t('jumpTo')} ${fmtTime(c.start)}`,
+              on: { click: () => this.requestSeek(c.start) },
+            },
+            fmtTime(c.start),
+          ),
+        );
+        pending.replaceChildren(
+          r.answer,
+          ...(links.length ? [h('span', { class: 'ct-chips' }, ...links)] : []),
+        );
+      } catch {
+        pending.textContent = this.t('askFailed');
+      } finally {
+        btn.disabled = false;
+        log.scrollTop = log.scrollHeight;
+      }
+    });
+    const closeBtn = h(
+      'button',
+      {
+        class: 'ct-ctl',
+        type: 'button',
+        'aria-label': this.t('close'),
+        on: { click: () => this.toggleAsk() },
+      },
+      icon('close'),
+    );
+    this.panel = h(
+      'aside',
+      { class: 'ct-panel', 'aria-label': this.t('askGenie'), 'data-panel': 'ask' },
+      h('div', { class: 'ct-panel-head' }, h('span', {}, this.t('askGenie')), closeBtn),
+      log,
+      form,
+    );
+    this.root.appendChild(this.panel);
+    input.focus();
   }
 
   private highlightCue(t: number) {

@@ -177,3 +177,87 @@ Limits:
 - Only enter animations are applied.
 - Certificates support Latin-1 text only (other characters print as `?`).
 - Payment gates return 501 until billing exists (Phase 8).
+
+### D28. Genie providers and defaults
+
+- Claude, through the official Anthropic SDK, is the default LLM. The model comes from
+  `ANTHROPIC_MODEL` and defaults to `claude-opus-5-5`.
+- Every Genie task asks for JSON through structured outputs and validates it with zod.
+- Requests send an explicit effort: `low` for Q&A, rewrites, chapters, summaries and
+  translations, and `medium` for question writing.
+- Requests use streaming, cache the instructions and the transcript block, and opt into
+  server-side fallbacks (`fallbacks: "default"`). If a safety classifier declines a request, it
+  is re-run on a fallback model instead of failing. A request that is still refused comes back
+  as a 422 `ai_declined`.
+- `LLMProvider` is a small interface (`generate(request) → validated JSON`), so another vendor
+  can be added without touching the tasks.
+
+### D29. Offline mode when no key is set
+
+Without `ANTHROPIC_API_KEY`, Genie uses `OfflineProvider`, an extractive engine. It works as
+follows:
+
+- answers quote the best-matching transcript sentences;
+- questions are fill-in-the-blank or true/false, built from transcript sentences;
+- chapters are titled with keywords;
+- summaries pick the most central sentences.
+
+The UI labels this mode, and the provider never claims to translate: translation returns 503. We
+chose this over hiding Genie so that the demo and the tests work with no keys and no network.
+
+### D30. Embeddings: local hashing by default, Voyage optional
+
+Anthropic has no embeddings endpoint. The default embedder is local: it hashes unigrams and
+bigrams into a signed, sub-linear vector with 512 dimensions, L2-normalised. That needs no
+service and is good enough for keyword-heavy questions about a single video. Setting
+`EMBEDDINGS_PROVIDER=voyage` with `VOYAGE_API_KEY` switches to Voyage semantic embeddings,
+truncated to 512 dimensions so the same `vector(512)` column and HNSW index work.
+
+Each chunk stores `embedModel`. Queries only compare vectors from the same model, and a model
+change triggers a re-index on first use.
+
+### D31. Retrieval is scoped in SQL and in the service
+
+The k-NN query is raw SQL, because Prisma cannot express `<=>`. Its `WHERE` clause filters by
+`workspaceId` and `videoId`, and all values are bound parameters. The vector literal is built
+only from numbers we produced. Before indexing or reading, `ensureIndex` also checks that the
+video belongs to the caller's workspace through the tenant-scoped client. So even a buggy route
+cannot index or read another tenant's transcript.
+
+### D32. Prompt-injection handling
+
+Transcripts and author text are untrusted:
+
+- They go in a separate `<reference>` block. The system prompt tells the model to ignore
+  instructions inside it and to return plain text only.
+- Output is schema-validated and length-capped. It is only ever rendered as text (React text
+  nodes, or `textContent` in the player).
+- Generated questions are added to the editor as drafts the author reviews. They pass the same
+  interaction schemas as hand-made ones when saved.
+- Viewer Q&A responses return only timestamps, not transcript text. Viewer Q&A is limited to 10
+  requests per minute per IP and counts against the workspace quota.
+
+### D33. Translations
+
+A translation covers three kinds of text:
+
+- the caption cues;
+- every viewer-facing string in interaction configs, found by an allowlist of keys (`prompt`,
+  `label`, `heading`, …);
+- end-screen, chapter and greeting text.
+
+The results are stored as a path → text overlay, along with the video version they were made
+from. Applying the overlay only replaces paths that already hold strings, so ids, URLs, answer
+keys and geometry can't change. Editing the video marks a translation `outdated` until it is run
+again.
+
+Limits:
+
+- Grading feedback from `/responses` is still in the original language.
+- Accepted answers for free-text questions are not translated.
+
+### D34. Dubbing is an adapter stub
+
+`TtsProvider` defines the contract. The default `StubTtsProvider` reports itself unavailable, so
+`…/dub` records `dubStatus: unavailable` and returns 501 `tts_not_configured`. A real adapter
+needs a TTS vendor plus an audio-mixing step in the media pipeline. That is out of scope for now.

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { ActionEditor } from './action-editor';
 import { NumberField, Row, Section, SelectField, TextArea, TextField, Toggle } from './fields';
 import { newId, useEditor } from './store';
+import { RewriteControl } from './genie-panel';
 
 type Cfg = Record<string, unknown>;
 type Props<T extends InteractionType> = {
@@ -42,6 +43,7 @@ function QuestionCommon({ item, set }: Props<'question.free_text'>) {
         rows={2}
         hint="Supports merge tags like {{viewer.first_name}}."
       />
+      <RewriteControl value={c.prompt} onChange={(prompt) => set({ prompt })} />
       <Section title="Scoring & behavior">
         <Row>
           <NumberField

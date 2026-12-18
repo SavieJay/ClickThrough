@@ -41,12 +41,12 @@ Framing is limited to the video's domain allowlist, through a per-video `frame-a
 
 ### URL parameters
 
-| Param          | Meaning                                                      |
-| -------------- | ------------------------------------------------------------ |
-| `vt`           | Personalized viewer-link token (identifies the viewer)       |
-| `lang`         | UI locale (`en`, `es`, `fr`, `de`; falls back to `en`)       |
-| `autoplay=1`   | Start muted autoplay where the browser allows it             |
-| `utm_*`, other | Stored on the session and available to rules as `params.<k>` |
+| Param          | Meaning                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `vt`           | Personalized viewer-link token (identifies the viewer)                                  |
+| `lang`         | UI locale (`en`, `es`, `fr`, `de`) and, when a translation exists, the content language |
+| `autoplay=1`   | Start muted autoplay where the browser allows it                                        |
+| `utm_*`, other | Stored on the session and available to rules as `params.<k>`                            |
 
 ## JavaScript API (script embed)
 
@@ -122,3 +122,14 @@ local and nothing is sent to the server; the editor preview works this way.
   - The player respects `prefers-reduced-motion`.
 - **i18n:** UI strings live in `i18n.ts`. Missing keys fall back to English. Text written by
   authors is always inserted as text, never as HTML.
+
+## Translations and Genie
+
+- If the video has a ready translation for `lang` (or the browser language), the manifest arrives
+  with the translated interaction text and subtitle track.
+- The language menu lists both UI locales and translations. Choosing a translated language
+  fetches the overlay and re-renders the elements in place.
+- When the author enables viewer questions, the control bar shows an **Ask about this video**
+  button. It opens a side panel where the viewer can ask questions. Answers come from the
+  transcript, with timestamp buttons that seek to the passage. The panel is keyboard accessible
+  and announces answers through a polite live region.

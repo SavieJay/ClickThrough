@@ -253,16 +253,15 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
   );
 
   /** The player manifest for an unpublished preview (no answer keys are stripped: authors only). */
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>(
     '/videos/:id/preview-manifest',
     { preHandler: requireWorkspace('video:read') },
     async (req) => {
       const v = await req.ctx.db.video.findFirst({ where: { id: req.params.id, deletedAt: null } });
       if (!v) throw notFound('Video');
       if (v.status !== 'ready') throw conflict('The video is still processing');
-      const m = await buildManifest(v, null);
-      const doc = await loadEditorDoc(req.ctx.db, v.id);
-      return { ...m, interactions: doc.interactions };
+      const lang = typeof req.query.lang === 'string' ? req.query.lang.slice(0, 10) : null;
+      return buildManifest(v, null, { lang, stripKeys: false });
     },
   );
 

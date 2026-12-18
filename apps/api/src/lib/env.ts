@@ -75,8 +75,13 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().default('ClickThrough <no-reply@clickthrough.local>'),
 
   // AI
+  /** auto: Anthropic when ANTHROPIC_API_KEY is set, otherwise the offline extractive provider. */
+  AI_PROVIDER: z.enum(['auto', 'anthropic', 'offline']).default('auto'),
   ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5-5'),
+  ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
+  /** hash: local lexical embeddings; voyage: Voyage AI semantic embeddings (needs VOYAGE_API_KEY). */
+  EMBEDDINGS_PROVIDER: z.enum(['hash', 'voyage']).default('hash'),
+  VOYAGE_API_KEY: z.string().optional(),
 
   // Billing
   STRIPE_SECRET_KEY: z.string().optional(),

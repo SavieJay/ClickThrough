@@ -74,6 +74,14 @@ position:relative;width:100%;height:100%;min-height:180px;background:#000;color:
 .ct-panel li button{background:transparent;border:0;color:#e5e7eb;text-align:left;font:inherit;padding:6px;border-radius:6px;cursor:pointer;width:100%;display:flex;gap:8px}
 .ct-panel li button[aria-current=true]{background:rgba(255,255,255,.12);color:#fff}
 .ct-panel li .ct-time{opacity:.7;padding:0;min-width:42px}
+.ct-ask-log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.ct-ask-q{align-self:flex-end;background:var(--ct-primary);color:#fff;padding:6px 10px;border-radius:12px 12px 2px 12px;margin:0;max-width:85%}
+.ct-ask-a{background:rgba(255,255,255,.1);color:#f3f4f6;padding:6px 10px;border-radius:12px 12px 12px 2px;margin:0;max-width:90%}
+.ct-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.ct-chip{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:999px;padding:2px 8px;font:inherit;font-size:12px;cursor:pointer}
+.ct-chip:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.ct-ask-form{display:flex;gap:6px}
+.ct-ask-form .ct-input{flex:1}
 .ct-panel-head{display:flex;align-items:center;justify-content:space-between;font-weight:600}
 .ct-screen{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);padding:16px}
 .ct-screen .ct-card{width:min(440px,100%);height:auto;max-height:100%}

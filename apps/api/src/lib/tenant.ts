@@ -23,6 +23,9 @@ export const TENANT_MODELS = new Set<string>([
   'Integration',
   'AuditLog',
   'Membership',
+  'TranscriptChunk',
+  'VideoTranslation',
+  'AiUsage',
 ]);
 
 const WHERE_OPS = new Set([

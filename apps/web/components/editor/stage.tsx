@@ -198,7 +198,8 @@ export function Stage({
         onPointerDown={(e) => {
           if (e.target === overlayRef.current) select(null);
         }}
-        aria-label="Canvas"
+        role="group"
+        aria-label="Elements on the video"
       >
         {visible.map((it) => {
           const kfs =

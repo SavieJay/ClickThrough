@@ -9,6 +9,9 @@ import 'dotenv/config';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { hashPassword, publicId } from '../src/lib/crypto';
 import { ensurePlans } from '../src/services/workspaces';
+import { textToCues, toVtt } from '@clickthrough/shared';
+import { storage, videoKeys } from '../src/storage';
+import { indexTranscript } from '../src/ai/genie';
 
 const db = new PrismaClient();
 // Public HLS test stream (Mux test asset) so the demo plays without uploading.
@@ -92,7 +95,12 @@ async function main() {
   const quiz = await video(
     'Workplace Safety Basics (Quiz)',
     training.id,
-    { passingScore: 70, requireCompletion: true },
+    {
+      passingScore: 70,
+      requireCompletion: true,
+      transcriptPanel: true,
+      genie: { enabled: true, greeting: 'Questions about workplace safety? Ask me.' },
+    },
     [
       {
         type: 'question.multiple_choice',
@@ -167,7 +175,7 @@ async function main() {
   await db.videoTag.create({ data: { videoId: quiz.id, tagId: tagOnboarding.id } });
 
   // 2 ── Marketing lead capture
-  await video('Product Tour with Lead Capture', marketing.id, {}, [
+  const tour = await video('Product Tour with Lead Capture', marketing.id, {}, [
     {
       type: 'text',
       startTime: 2,
@@ -312,10 +320,54 @@ async function main() {
     ],
   });
 
+  // Transcripts (original demo copy) so captions, the transcript panel and Genie work offline.
+  for (const [v, text] of [
+    [quiz, TRANSCRIPTS.safety],
+    [tour, TRANSCRIPTS.tour],
+    [branching, TRANSCRIPTS.conversation],
+  ] as const) {
+    const rel = 'captions/en-transcript.vtt';
+    const vtt = toVtt(textToCues(text, v.durationSec ?? 634));
+    await storage().putObject(videoKeys.file(v.id, rel), Buffer.from(vtt), 'text/vtt');
+    await db.video.update({
+      where: { id: v.id },
+      data: { captionTracks: [{ lang: 'en', label: 'English', url: rel, kind: 'captions' }] },
+    });
+    await indexTranscript(v.id);
+  }
+
   console.log(
     `Seeded workspace "${ws.name}" (${ws.id}). Sign in: ${DEMO_EMAIL} / ${DEMO_PASSWORD}`,
   );
 }
+
+const TRANSCRIPTS = {
+  safety: `Welcome to workplace safety basics. In the next ten minutes we will cover fire exits, protective equipment and how to report a hazard.
+Start by learning where the nearest fire exit is from your desk. Exits are marked with green running-figure signs, and the route is lit even during a power cut.
+If the alarm sounds, stop what you are doing, leave your belongings and walk to the assembly point in the north car park. Never use the lifts during an evacuation.
+Fire doors must stay closed. Propping them open lets smoke spread through the building in seconds.
+Personal protective equipment, or PPE, is issued for a reason. In the warehouse that means safety boots, a high-visibility vest and gloves when handling pallets.
+Hard hats are required wherever there is overhead work, which is marked with a yellow sign at the entrance of the area.
+Check your PPE before every shift. Replace gloves with holes and report damaged boots to your supervisor, who keeps spares in the stores cupboard.
+If you see a hazard, such as a spill, a trailing cable or a blocked exit, make the area safe if you can and report it the same day.
+Reports go through the safety app or directly to your supervisor. Near misses count too: they help us fix problems before someone is hurt.
+First aiders wear a green badge, and the first aid kits are next to every fire exit.
+That is the end of the course. Answer the questions to complete it; you need seventy percent to pass.`,
+  tour: `Hi, and thanks for taking the tour. In two minutes you will see how teams turn ordinary videos into interactive ones.
+Start by uploading a video or pasting a link. Processing creates adaptive streaming versions, a thumbnail and captions automatically.
+In the editor, drag questions, buttons and hotspots onto the timeline. Each element can pause the video, branch to another scene or send the viewer to a link.
+Forms capture leads right inside the video. Fields map to viewer attributes, so the next time someone watches, the video can greet them by name.
+Analytics show who watched, how far they got and what they answered, and every answer can flow to your CRM through integrations and webhooks.
+Pricing is per workspace. The Pro plan adds branching, translations and the Genie assistant, and every plan starts with a fourteen-day free trial.
+Ready to see it on your own content? Book a demo with the button on screen and we will set up a workspace for your team.`,
+  conversation: `In this scenario you are on the support line, and a customer is upset that their order arrived late for the second time.
+Listen first. Let the customer finish, then repeat back what you heard so they know you understood.
+You now have a choice: stay calm and acknowledge the problem, or defend the company and explain that delays are the courier's fault.
+If you stay calm, the customer relaxes. You apologise, check the order history and offer free express delivery on the replacement.
+If you get defensive, the customer escalates and asks for a manager. Blaming a third party rarely helps, even when it is true.
+Whichever path you took, the lesson is the same: acknowledge feelings, take ownership of the fix and confirm the next step in writing.
+Finish every call by summarising what will happen and when, and by thanking the customer for their patience.`,
+};
 
 main()
   .catch((err) => {

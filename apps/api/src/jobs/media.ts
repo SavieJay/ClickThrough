@@ -8,6 +8,7 @@ import { env } from '../lib/env';
 import { safeDownload } from '../lib/safe-fetch';
 import { storage, videoKeys } from '../storage';
 import { runPipeline } from '../media/pipeline';
+import { enqueueAi } from '../lib/queue';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.m3u8': 'application/vnd.apple.mpegurl',
@@ -73,6 +74,7 @@ export async function processVideo(videoId: string, opts: ProcessOptions = {}): 
         captionTracks: out.captions as unknown as Prisma.InputJsonValue,
       },
     });
+    if (out.captions.length) await enqueueAi({ kind: 'index', videoId });
   } catch (err) {
     await db.video.update({
       where: { id: videoId },

@@ -284,6 +284,8 @@ model Video {
   scenes       Scene[]
   edges        Edge[]
   sessions     ViewSession[]
+  chunks       TranscriptChunk[]
+  translations VideoTranslation[]
 
   @@index([workspaceId, createdAt])
   @@index([workspaceId, folderId])
@@ -438,6 +440,71 @@ model Event {
 
   @@index([sessionId, ts])
   @@index([workspaceId, type, ts])
+}
+
+// ───────────────────────────────── AI (Genie) ─────────────────────────────────
+
+/// Transcript windows with embeddings for retrieval. `embedding` is pgvector(512) with an HNSW index (raw SQL migration).
+model TranscriptChunk {
+  id          String                       @id @default(cuid())
+  workspaceId String
+  videoId     String
+  lang        String
+  idx         Int
+  startSec    Float
+  endSec      Float
+  text        String
+  embedModel  String
+  embedding   Unsupported("vector(512)")?
+  createdAt   DateTime                     @default(now())
+  video       Video                        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, lang, idx])
+  @@index([workspaceId, videoId])
+}
+
+enum TranslationStatus {
+  queued
+  running
+  ready
+  failed
+}
+
+/// Machine translation of a video's captions and interaction text into one language.
+model VideoTranslation {
+  id           String            @id @default(cuid())
+  workspaceId  String
+  videoId      String
+  lang         String
+  status       TranslationStatus @default(queued)
+  error        String?
+  captionsPath String? // relative media path of the translated VTT
+  strings      Json              @default("{}") // { "<interactionId>": { "<json path>": "text" }, "_settings": {...} }
+  dubStatus    String            @default("none") // none | unavailable | queued | ready
+  dubMessage   String?
+  createdById  String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  video        Video             @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, lang])
+  @@index([workspaceId])
+}
+
+/// One row per AI call, for metering, quotas and audit.
+model AiUsage {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  userId       String?
+  videoId      String?
+  feature      String // ask, questions, chapters, summary, rewrite, translate, viewer_ask
+  provider     String
+  model        String
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
 }
 
 // ───────────────────────────────── Integrations ─────────────────────────────────

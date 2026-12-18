@@ -1,3 +1,4 @@
+import { ask, assertAiAllowed } from '../ai/genie';
 import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
@@ -242,23 +243,23 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get<{ Params: { publicId: string }; Querystring: { vt?: string; at?: string } }>(
-    '/public/videos/:publicId',
-    { config: open },
-    async (req, reply) => {
-      const v = await findPublishedVideo(req.params.publicId);
-      assertViewable(v, req.query.at ?? req.headers['x-access-token']);
-      const settings = parseSettings(v.settings);
-      const viewerId = verifyViewerLinkToken(req.query.vt);
-      const viewer = viewerId
-        ? await forWorkspace(prisma(), v.workspaceId).viewer.findFirst({ where: { id: viewerId } })
-        : null;
-      if (settings.requireIdentity === 'link' && !viewer)
-        throw new HttpError(403, 'identity_required', 'Open this video from your personal link');
-      reply.header('cache-control', 'private, no-store');
-      return buildManifest(v, viewer ? toManifestViewer(viewer) : null);
-    },
-  );
+  app.get<{
+    Params: { publicId: string };
+    Querystring: { vt?: string; at?: string; lang?: string };
+  }>('/public/videos/:publicId', { config: open }, async (req, reply) => {
+    const v = await findPublishedVideo(req.params.publicId);
+    assertViewable(v, req.query.at ?? req.headers['x-access-token']);
+    const settings = parseSettings(v.settings);
+    const viewerId = verifyViewerLinkToken(req.query.vt);
+    const viewer = viewerId
+      ? await forWorkspace(prisma(), v.workspaceId).viewer.findFirst({ where: { id: viewerId } })
+      : null;
+    if (settings.requireIdentity === 'link' && !viewer)
+      throw new HttpError(403, 'identity_required', 'Open this video from your personal link');
+    reply.header('cache-control', 'private, no-store');
+    const lang = typeof req.query.lang === 'string' ? req.query.lang.slice(0, 10) : null;
+    return buildManifest(v, viewer ? toManifestViewer(viewer) : null, { lang });
+  });
 
   app.post<{ Params: { publicId: string } }>(
     '/public/videos/:publicId/unlock',
@@ -496,6 +497,36 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
           passed: sessionResult.passed,
         },
         viewer: viewer && toManifestViewer(viewer),
+      };
+    },
+  );
+
+  /** Viewer questions to Genie, answered from the transcript (when the author enabled it). */
+  app.post<{ Params: { id: string } }>(
+    '/public/sessions/:id/ask',
+    { config: { csrf: false, rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const body = parse(
+        z.object({
+          sessionToken: z.string().max(200),
+          question: z.string().trim().min(2).max(300),
+        }),
+        req.body,
+      );
+      const session = await sessionFrom(body.sessionToken, req.params.id);
+      const v = await prisma().video.findUniqueOrThrow({ where: { id: session.videoId } });
+      if (!parseSettings(v.settings).genie.enabled)
+        throw new HttpError(403, 'genie_disabled', 'Questions are turned off for this video');
+      await assertAiAllowed(session.workspaceId);
+      const r = await ask(
+        { workspaceId: session.workspaceId, videoId: v.id, userId: null },
+        body.question,
+        'viewer_ask',
+      );
+      return {
+        found: r.found,
+        answer: r.answer,
+        citations: r.citations.map(({ start, end }) => ({ start, end })),
       };
     },
   );

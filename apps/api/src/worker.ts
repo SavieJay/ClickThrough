@@ -4,7 +4,8 @@ import pino from 'pino';
 import { env } from './lib/env';
 import { redis, disconnectRedis } from './lib/redis';
 import { disconnectDb } from './lib/db';
-import { QUEUES, queue, closeQueues, type MediaJob } from './lib/queue';
+import { QUEUES, queue, closeQueues, type AiJob, type MediaJob } from './lib/queue';
+import { indexTranscript, runTranslation } from './ai/genie';
 import { processVideo } from './jobs/media';
 
 const log = pino({ level: env().LOG_LEVEL, name: 'worker' });
@@ -14,6 +15,12 @@ type Processor = (job: Job) => Promise<unknown>;
 /** Registered job handlers per queue. Later phases add events, webhooks, exports, ai. */
 export const processors: Partial<Record<string, Processor>> = {
   [QUEUES.media]: (job) => processVideo((job.data as MediaJob).videoId),
+  [QUEUES.ai]: (job) => {
+    const data = job.data as AiJob;
+    return data.kind === 'index'
+      ? indexTranscript(data.videoId)
+      : runTranslation(data.translationId);
+  },
 };
 
 function start() {

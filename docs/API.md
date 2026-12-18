@@ -150,3 +150,40 @@ Error codes include:
 
 Authors can play an unpublished draft with the answer keys in place through
 `GET /v1/videos/:id/preview-manifest` (`video:read`).
+
+## Genie (AI)
+
+All routes need a workspace session. Generation routes need `video:write` and the `genie_ai` plan
+feature (Pro and above), and count against the monthly quota (`aiRequestsPerMonth`). They are also
+limited to 20 requests per minute. When no `ANTHROPIC_API_KEY` is set, the API uses the offline
+provider (`provider: "offline"`): it quotes and rearranges the transcript, and it cannot
+translate.
+
+| Method | Path                                   | Body → result                                                                                   |
+| ------ | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| GET    | `/v1/ai/status`                        | Provider, model, embedding model, languages, `quota { enabled, used, limit }`                   |
+| GET    | `/v1/videos/:id/transcript`            | `{ track, cues, indexedChunks }`                                                                |
+| PUT    | `/v1/videos/:id/transcript`            | `{ text, lang, label? }`: plain text, WebVTT or SRT. Saved as a caption track and indexed.      |
+| POST   | `/v1/videos/:id/ai/reindex`            | → `{ indexedChunks }`                                                                           |
+| POST   | `/v1/videos/:id/ai/ask`                | `{ question }` → `{ found, answer, citations: [{ start, end, text }] }`                         |
+| POST   | `/v1/videos/:id/ai/questions`          | `{ count ≤ 10, kinds }` → `{ questions: [{ kind, prompt, options, explanation, time }] }`       |
+| POST   | `/v1/videos/:id/ai/chapters`           | `{ max }` → `{ chapters: [{ time, title }] }`                                                   |
+| POST   | `/v1/videos/:id/ai/summary`            | → `{ summary, keyPoints }`                                                                      |
+| POST   | `/v1/ai/rewrite`                       | `{ text, tone: clearer\|concise\|friendly\|formal\|encouraging, videoId? }` → `{ text }`        |
+| GET    | `/v1/videos/:id/translations`          | `{ translations: [{ id, lang, status, outdated, dubStatus, … }] }`                              |
+| POST   | `/v1/videos/:id/translations`          | `{ lang }` → 202, queued (503 `ai_not_configured` in offline mode)                              |
+| DELETE | `/v1/videos/:id/translations/:tid`     | 204                                                                                             |
+| POST   | `/v1/videos/:id/translations/:tid/dub` | 501 `tts_not_configured`: the dubbing adapter is a stub                                         |
+| POST   | `/v1/public/sessions/:id/ask`          | Viewer: `{ sessionToken, question }` → `{ found, answer, citations: [{ start, end }] }`, 10/min |
+
+Errors:
+
+- `plan_required` (402);
+- `ai_quota_exceeded` (429);
+- `no_transcript` (409);
+- `ai_declined` (422, the model declined);
+- `ai_rate_limited` / `ai_unavailable` (503 / 502);
+- `genie_disabled` (403, for viewers).
+
+`GET /v1/public/videos/:publicId?lang=es` applies a ready translation. The manifest reports
+`lang`, `translations` and `genie { enabled, greeting }`.

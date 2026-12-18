@@ -21,6 +21,10 @@ pnpm dev                                # API on :4000, web on :3000
 
 Sign in at http://localhost:3000/login with **demo@clickthrough.dev / demo-password-123**.
 
+Genie, the AI assistant, works without keys in offline mode: its suggestions are quoted from the
+transcript. For results written by Claude and for translation, set `ANTHROPIC_API_KEY` in
+`apps/api/.env`.
+
 To run everything in containers instead: `docker compose --profile app up --build`.
 
 ## Repository layout

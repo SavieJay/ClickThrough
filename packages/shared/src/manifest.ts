@@ -37,6 +37,12 @@ export interface PlayerManifest {
   viewer: ManifestViewer | null;
   /** Whether the player has a transcript to show (captions exist). */
   hasTranscript: boolean;
+  /** Language whose translation was applied to the interactions, or null for the original. */
+  lang: string | null;
+  /** Ready translations the viewer can switch to. */
+  translations: { lang: string; label: string }[];
+  /** Whether viewers can ask Genie questions about this video. */
+  genie: { enabled: boolean; greeting: string | null };
 }
 
 /** Remove answer keys from interaction configs before they leave the server. */

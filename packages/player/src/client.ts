@@ -54,10 +54,11 @@ export class PlayerClient {
     });
   }
 
-  manifest(publicId: string, q: { vt?: string | null; at?: string | null }) {
+  manifest(publicId: string, q: { vt?: string | null; at?: string | null; lang?: string | null }) {
     const p = new URLSearchParams();
     if (q.vt) p.set('vt', q.vt);
     if (q.at) p.set('at', q.at);
+    if (q.lang) p.set('lang', q.lang);
     const qs = p.toString();
     return this.req<PlayerManifest>(
       `/v1/public/videos/${encodeURIComponent(publicId)}${qs ? `?${qs}` : ''}`,
@@ -107,6 +108,14 @@ export class PlayerClient {
       },
     );
     return r.fileKey;
+  }
+
+  ask(s: SessionInfo, question: string) {
+    return this.post<{
+      found: boolean;
+      answer: string;
+      citations: { start: number; end: number }[];
+    }>(`/v1/public/sessions/${s.sessionId}/ask`, { sessionToken: s.sessionToken, question });
   }
 
   certificateUrl(s: SessionInfo) {

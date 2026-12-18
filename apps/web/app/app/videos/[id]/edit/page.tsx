@@ -38,6 +38,7 @@ import { ThemePanel } from '@/components/editor/theme-panel';
 import { BranchGraph, BranchingPanel } from '@/components/editor/branching-panel';
 import { ShareDialog, TemplatesDialog } from '@/components/editor/share-dialog';
 import { PreviewDialog } from '@/components/editor/preview-dialog';
+import { GeniePanel } from '@/components/editor/genie-panel';
 
 interface EditorResponse {
   version: number;
@@ -49,7 +50,7 @@ interface EditorResponse {
   branchIssues: BranchIssue[];
 }
 
-const SIDE_TABS = ['Add', 'Branching', 'Settings', 'Theme'] as const;
+const SIDE_TABS = ['Add', 'Branching', 'Settings', 'Theme', 'Genie'] as const;
 
 function SaveIndicator() {
   const save = useEditor((s) => s.save);
@@ -356,6 +357,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
             {side === 'Branching' && <BranchingPanel />}
             {side === 'Settings' && <SettingsPanel />}
             {side === 'Theme' && <ThemePanel />}
+            {side === 'Genie' && <GeniePanel />}
           </div>
         </aside>
 

@@ -1,3 +1,4 @@
+import { applyTranslation, type TranslationStrings } from '../ai/genie';
 import type { Video } from '@prisma/client';
 import {
   parseSettings,
@@ -59,19 +60,45 @@ export function toManifestViewer(viewer: {
 export async function buildManifest(
   v: Video,
   viewer: ManifestViewer | null,
+  opts: { lang?: string | null; stripKeys?: boolean } = {},
 ): Promise<PlayerManifest> {
   const db = forWorkspace(prisma(), v.workspaceId);
-  const [doc, ws, whiteLabel] = await Promise.all([
+  const [doc, ws, whiteLabel, genieAi, translations] = await Promise.all([
     loadEditorDoc(db, v.id),
     prisma().workspace.findUniqueOrThrow({ where: { id: v.workspaceId } }),
     hasFeature(v.workspaceId, 'white_label'),
+    hasFeature(v.workspaceId, 'genie_ai'),
+    db.videoTranslation.findMany({
+      where: { videoId: v.id, status: 'ready' },
+      orderBy: { lang: 'asc' },
+    }),
   ]);
-  const captions = (Array.isArray(v.captionTracks)
-    ? v.captionTracks
-    : []) as unknown as CaptionTrack[];
+  const own = (Array.isArray(v.captionTracks) ? v.captionTracks : []) as unknown as CaptionTrack[];
+  const captions: CaptionTrack[] = [
+    ...own,
+    ...translations
+      .filter((t) => t.captionsPath)
+      .map((t) => ({
+        lang: t.lang,
+        label: languageName(t.lang),
+        url: t.captionsPath!,
+        kind: 'subtitles' as const,
+      })),
+  ];
   const playback = adapterFor(v.sourceType).getPlayableSource(v);
   if (!playback) throw notFound('Video');
-  const { domainWhitelist: _d, ...settings } = parseSettings(v.settings);
+  const { domainWhitelist: _d, ...baseSettings } = parseSettings(v.settings);
+  // Overlay a ready translation when the viewer asked for its language.
+  const wanted = opts.lang?.toLowerCase();
+  const tr =
+    wanted &&
+    (translations.find((t) => t.lang.toLowerCase() === wanted) ??
+      translations.find((t) => t.lang.slice(0, 2) === wanted.slice(0, 2)));
+  const applied = tr
+    ? applyTranslation(tr.strings as unknown as TranslationStrings, doc.interactions, baseSettings)
+    : { interactions: doc.interactions, settings: baseSettings };
+  const settings = applied.settings;
+  const strip = opts.stripKeys ?? true;
   const theme = parseTheme(v.theme);
   return {
     video: {
@@ -84,7 +111,7 @@ export async function buildManifest(
       poster: signedMediaUrl(v.id, v.thumbnailUrl),
       sprite: signedMediaUrl(v.id, v.spriteUrl),
     },
-    interactions: doc.interactions.map(stripAnswerKeys),
+    interactions: strip ? applied.interactions.map(stripAnswerKeys) : applied.interactions,
     scenes: doc.scenes,
     edges: doc.edges,
     settings: { ...settings, passwordProtected: !!rawSettings(v).passwordHash },
@@ -92,7 +119,21 @@ export async function buildManifest(
     workspace: { name: ws.name, hideBranding: theme.hideBranding && whiteLabel },
     viewer,
     hasTranscript: captions.length > 0,
+    lang: tr ? tr.lang : null,
+    translations: translations.map((t) => ({ lang: t.lang, label: languageName(t.lang) })),
+    genie: {
+      enabled: settings.genie.enabled && genieAi && own.length > 0,
+      greeting: settings.genie.greeting ?? null,
+    },
   };
+}
+
+function languageName(lang: string): string {
+  try {
+    return new Intl.DisplayNames([lang], { type: 'language' }).of(lang) ?? lang;
+  } catch {
+    return lang;
+  }
 }
 
 /** Recompute a session's score from the latest attempt per question. */
