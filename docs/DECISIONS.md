@@ -1,0 +1,63 @@
+# Decisions
+
+Choices made where the brief was ambiguous or a trade-off was needed. Newest at the bottom.
+
+### D1. Fastify over NestJS
+
+Fastify is lighter, fast, and its plugin/hook model maps directly onto our auth → RBAC → tenant
+pipeline. Route modules stay small without a DI framework.
+
+### D2. Workspace selection via `X-Workspace-Id` header
+
+Users can belong to several workspaces. Rather than prefix every path with `/workspaces/:id`, the
+dashboard sends `X-Workspace-Id`. API keys are bound to one workspace, so public API paths stay
+clean (`/v1/videos`).
+
+### D3. Denormalised `workspaceId` on every tenant table
+
+Lets one Prisma extension (`lib/tenant.ts`) enforce isolation for all models, including children
+like `Response` and `Event`, without joins.
+
+### D4. Password hashing with scrypt (node:crypto)
+
+Avoids native build dependencies (argon2/bcrypt) while remaining a memory-hard KDF
+(N=2^15, r=8, p=1). Hash format is self-describing so parameters can be raised later.
+
+### D5. Sessions are opaque DB rows; CSRF via synchronizer token
+
+Session tokens are random 256-bit values stored as SHA-256 hashes. Cookies are `HttpOnly`,
+`SameSite=Lax`, `Secure` in production. Each session has a CSRF token returned by `/auth/me` that
+must be echoed in `x-csrf-token` on non-GET requests. Login/signup and public endpoints opt out.
+
+### D6. Envelope encryption with a master key from env
+
+Each secret gets a fresh AES-256-GCM data key wrapped by `MASTER_KEY`. In production the master
+key should live in a KMS; the `encryptSecret`/`decryptSecret` functions are the seam.
+
+### D7. Prisma 6 (not 7)
+
+Prisma 6 is stable and well understood; v7 changes client generation and config. Upgrade later.
+
+### D8. Agent-safe test database reset
+
+Tests run `prisma migrate deploy` once and `TRUNCATE` all tables between tests in the dedicated
+`clickthrough_test` database, instead of `migrate reset`.
+
+### D9. Trial = 14 days of the Pro plan
+
+New workspaces start `trialing` on Pro with no card, so users can try every gated feature.
+
+### D10. shadcn/ui components are vendored by hand
+
+The shadcn CLI fetches from its registry; we hand-write the same pattern (Radix-free where possible,
+`cva` + `tailwind-merge`) in `apps/web/components/ui`.
+
+### D11. Role model
+
+Roles are cumulative: viewer ⊂ editor ⊂ admin ⊂ owner. Members can only assign roles at or below
+their own; a workspace must always keep an owner. API key scopes map onto the same permissions.
+
+### D12. Invitation tokens returned in non-production
+
+`POST /v1/invitations` returns the raw token when `NODE_ENV !== 'production'` to make local and
+E2E testing possible without an SMTP server. Production only emails it.

@@ -1,0 +1,84 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((v) => v === 'true' || v === '1');
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().default(4000),
+  HOST: z.string().default('0.0.0.0'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+
+  /** Public origin of the web app (dashboard + hosted player). */
+  WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+  /** Public origin of this API. */
+  API_ORIGIN: z.string().url().default('http://localhost:4000'),
+  COOKIE_DOMAIN: z.string().optional(),
+  COOKIE_SECURE: bool,
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+
+  /**
+   * 32-byte key (base64) that wraps per-record data keys (envelope encryption).
+   * In production this would be held by a KMS; see docs/DECISIONS.md.
+   */
+  MASTER_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'MASTER_KEY must be 32 bytes, base64'),
+
+  // Object storage
+  STORAGE_DRIVER: z.enum(['s3', 'local']).default('s3'),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_PUBLIC_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().default('clickthrough'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_FORCE_PATH_STYLE: bool,
+  LOCAL_STORAGE_DIR: z.string().default('.storage'),
+
+  // OAuth (optional; providers are disabled when unset)
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_TENANT: z.string().default('common'),
+
+  // Email (console driver logs emails; smtp sends them)
+  MAIL_DRIVER: z.enum(['console', 'smtp']).default('console'),
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('ClickThrough <no-reply@clickthrough.local>'),
+
+  // AI
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5-5'),
+
+  // Billing
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+
+  RATE_LIMIT_DISABLED: bool,
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+  return parsed.data;
+}
+
+let cached: Env | undefined;
+export function env(): Env {
+  cached ??= loadEnv();
+  return cached;
+}

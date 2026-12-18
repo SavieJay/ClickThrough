@@ -1,0 +1,506 @@
+// ClickThrough data model.
+// Every tenant-owned table carries `workspaceId` so isolation can be enforced
+// at the query layer (see src/lib/tenant.ts).
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, pgcrypto]
+}
+
+// ───────────────────────────── Identity & tenancy ─────────────────────────────
+
+enum Role {
+  owner
+  admin
+  editor
+  viewer
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  emailVerified DateTime?
+  avatarUrl     String?
+  // SCIM-ready fields
+  externalId    String?   @unique
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  memberships Membership[]
+  sessions    AuthSession[]
+  accounts    OAuthAccount[]
+  auditLogs   AuditLog[]
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String // google | microsoft | oidc
+  providerAccountId String
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model AuthSession {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  csrfToken  String
+  userAgent  String?
+  ip         String?
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Workspace {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  logoUrl       String?
+  settings      Json     @default("{}")
+  // privacy
+  retentionDays Int?
+  // enterprise
+  ipAllowlist   String[] @default([])
+  customDomain  String?  @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  memberships  Membership[]
+  invitations  Invitation[]
+  apiKeys      ApiKey[]
+  subscription Subscription?
+  videos       Video[]
+  folders      Folder[]
+  tags         Tag[]
+  viewers      Viewer[]
+  webhooks     Webhook[]
+  integrations Integration[]
+  auditLogs    AuditLog[]
+}
+
+model Membership {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role      @default(editor)
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id          String    @id @default(cuid())
+  workspaceId String
+  email       String
+  role        Role      @default(editor)
+  tokenHash   String    @unique
+  invitedById String?
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, email])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  prefix      String    @unique // first chars shown in UI, used for lookup
+  keyHash     String
+  scopes      String[]
+  createdById String?
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Plan {
+  id            String         @id // starter | core | pro | enterprise
+  name          String
+  priceMonthly  Int // cents
+  stripePriceId String?
+  limits        Json // { videos, viewersPerMonth, seats }
+  features      String[] // feature flags
+  subscriptions Subscription[]
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  canceled
+  incomplete
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  workspaceId          String             @unique
+  planId               String
+  status               SubscriptionStatus @default(trialing)
+  trialEndsAt          DateTime?
+  currentPeriodEnd     DateTime?
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  seats                Int                @default(1)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  workspace            Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan                 Plan               @relation(fields: [planId], references: [id])
+}
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  workspaceId String?
+  actorId     String?
+  actorType   String     @default("user") // user | api_key | system
+  action      String // e.g. video.create, member.role_change
+  targetType  String?
+  targetId    String?
+  meta        Json       @default("{}")
+  ip          String?
+  createdAt   DateTime   @default(now())
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
+
+// ───────────────────────────────── Content ─────────────────────────────────
+
+enum VideoSourceType {
+  upload
+  youtube
+  vimeo
+  wistia
+  s3
+  url
+}
+
+enum VideoStatus {
+  draft // created, no media yet
+  uploading
+  processing
+  ready
+  failed
+}
+
+model Folder {
+  id          String    @id @default(cuid())
+  workspaceId String
+  parentId    String?
+  name        String
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent      Folder?   @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Folder[]  @relation("FolderTree")
+  videos      Video[]
+
+  @@index([workspaceId])
+}
+
+model Tag {
+  id          String     @id @default(cuid())
+  workspaceId String
+  name        String
+  color       String?
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  videos      VideoTag[]
+
+  @@unique([workspaceId, name])
+}
+
+model VideoTag {
+  videoId String
+  tagId   String
+  video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, tagId])
+}
+
+model Video {
+  id             String          @id @default(cuid())
+  workspaceId    String
+  folderId       String?
+  publicId       String          @unique // used in /v/:publicId and embeds
+  title          String
+  description    String?
+  sourceType     VideoSourceType
+  sourceUrl      String? // original URL for imports
+  sourceRef      String? // provider id (YouTube id etc.) or storage key of original
+  status         VideoStatus     @default(draft)
+  statusMessage  String?
+  durationSec    Float?
+  width          Int?
+  height         Int?
+  hlsManifestUrl String?
+  thumbnailUrl   String?
+  spriteUrl      String?
+  captionTracks  Json            @default("[]") // [{lang,label,url,kind}]
+  settings       Json            @default("{}") // player/gating settings
+  theme          Json            @default("{}")
+  published      Boolean         @default(false)
+  publishedAt    DateTime?
+  version        Int             @default(1) // optimistic concurrency for editor saves
+  isTemplate     Boolean         @default(false)
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folder       Folder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  tags         VideoTag[]
+  interactions Interaction[]
+  scenes       Scene[]
+  edges        Edge[]
+  sessions     ViewSession[]
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, folderId])
+}
+
+model Interaction {
+  id          String   @id @default(cuid())
+  workspaceId String
+  videoId     String
+  sceneId     String?
+  type        String // question.multiple_choice, button, hotspot, form, text, ...
+  title       String?
+  startTime   Float
+  endTime     Float
+  pauseVideo  Boolean  @default(false)
+  // position & size as percentages of the video frame (0-100)
+  x           Float    @default(10)
+  y           Float    @default(10)
+  width       Float    @default(30)
+  height      Float    @default(20)
+  style       Json     @default("{}")
+  config      Json     @default("{}")
+  conditions  Json     @default("null")
+  order       Int      @default(0)
+  zIndex      Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  video     Video      @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  scene     Scene?     @relation(fields: [sceneId], references: [id], onDelete: SetNull)
+  responses Response[]
+  edgesFrom Edge[]     @relation("EdgeFromInteraction")
+
+  @@index([videoId, startTime])
+  @@index([workspaceId])
+}
+
+model Scene {
+  id           String        @id @default(cuid())
+  workspaceId  String
+  videoId      String
+  name         String
+  startTime    Float
+  endTime      Float
+  isStart      Boolean       @default(false)
+  // graph editor coordinates
+  posX         Float         @default(0)
+  posY         Float         @default(0)
+  video        Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  interactions Interaction[]
+  edgesTo      Edge[]        @relation("EdgeToScene")
+
+  @@index([videoId])
+}
+
+model Edge {
+  id                String       @id @default(cuid())
+  workspaceId       String
+  videoId           String
+  fromInteractionId String?
+  fromOptionId      String? // option id inside the interaction config
+  fromSceneId       String? // implicit "end of scene" edge
+  toSceneId         String?
+  toTimecode        Float?
+  label             String?
+  video             Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  fromInteraction   Interaction? @relation("EdgeFromInteraction", fields: [fromInteractionId], references: [id], onDelete: Cascade)
+  toScene           Scene?       @relation("EdgeToScene", fields: [toSceneId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+}
+
+// ───────────────────────────────── Viewers & tracking ─────────────────────────────────
+
+model Viewer {
+  id          String        @id @default(cuid())
+  workspaceId String
+  email       String?
+  name        String?
+  externalId  String?
+  attributes  Json          @default("{}")
+  anonymized  Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sessions    ViewSession[]
+
+  @@unique([workspaceId, email])
+  @@unique([workspaceId, externalId])
+  @@index([workspaceId, createdAt])
+}
+
+model ViewSession {
+  id             String     @id @default(cuid())
+  workspaceId    String
+  videoId        String
+  viewerId       String?
+  startedAt      DateTime   @default(now())
+  lastActiveAt   DateTime   @default(now())
+  watchedSeconds Float      @default(0)
+  maxProgressPct Float      @default(0)
+  completed      Boolean    @default(false)
+  completedAt    DateTime?
+  score          Float?
+  maxScore       Float?
+  passed         Boolean?
+  device         Json       @default("{}") // {type, os, browser}
+  referrer       String?
+  utm            Json       @default("{}")
+  path           String[]   @default([]) // scene ids in order visited
+  locale         String?
+  createdAt      DateTime   @default(now())
+  video          Video      @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  viewer         Viewer?    @relation(fields: [viewerId], references: [id], onDelete: SetNull)
+  responses      Response[]
+  events         Event[]
+
+  @@index([workspaceId, videoId, startedAt])
+  @@index([viewerId])
+}
+
+model Response {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  sessionId     String
+  interactionId String
+  answer        Json
+  isCorrect     Boolean?
+  score         Float?
+  attemptNo     Int         @default(1)
+  timecode      Float
+  createdAt     DateTime    @default(now())
+  session       ViewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  interaction   Interaction @relation(fields: [interactionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, interactionId, attemptNo])
+  @@index([workspaceId, interactionId])
+}
+
+// Event is append-only and high-volume. Rows carry a client-generated id so
+// ingestion is idempotent. See docs/DECISIONS.md for the rollup/partitioning plan.
+model Event {
+  id          String      @id // client-generated uuid (idempotency)
+  workspaceId String
+  sessionId   String
+  type        String // play, pause, seek, heartbeat, click, answer, ...
+  timecode    Float?
+  payload     Json        @default("{}")
+  ts          DateTime
+  receivedAt  DateTime    @default(now())
+  session     ViewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, ts])
+  @@index([workspaceId, type, ts])
+}
+
+// ───────────────────────────────── Integrations ─────────────────────────────────
+
+model Webhook {
+  id          String            @id @default(cuid())
+  workspaceId String
+  url         String
+  events      String[]
+  secretEnc   String // envelope-encrypted signing secret
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries  WebhookDelivery[]
+
+  @@index([workspaceId])
+}
+
+enum DeliveryStatus {
+  pending
+  success
+  failed
+  dead
+}
+
+model WebhookDelivery {
+  id           String         @id @default(cuid())
+  workspaceId  String
+  webhookId    String
+  event        String
+  payload      Json
+  status       DeliveryStatus @default(pending)
+  attempts     Int            @default(0)
+  responseCode Int?
+  responseBody String?
+  nextRetryAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  webhook      Webhook        @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+}
+
+model Integration {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  provider       String // hubspot | salesforce | zapier | ga4 | meta_pixel | google_sheets | mailchimp
+  credentialsEnc String? // envelope-encrypted JSON
+  config         Json      @default("{}")
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider])
+}
+
+// Idempotency keys for mutating public API calls.
+model IdempotencyKey {
+  key          String   @id
+  workspaceId  String
+  method       String
+  path         String
+  statusCode   Int
+  responseBody Json
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}

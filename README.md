@@ -1,0 +1,56 @@
+# ClickThrough
+
+Interactive video for teams. Import or upload a video, layer questions, buttons, hotspots, forms
+and branching paths on a timeline, publish it by link or embed, and see a per-viewer report of what
+each person watched, answered and clicked.
+
+> **Status:** under active development, phase by phase. See [docs/PLAN.md](docs/PLAN.md) and the
+> final report in [docs/STATUS.md](docs/STATUS.md).
+
+## Quick start
+
+Requirements: Node 20+, pnpm 10, Docker (or local Postgres 16 with pgvector, Redis 7, and ffmpeg).
+
+```bash
+cp .env.example apps/api/.env          # then set MASTER_KEY: openssl rand -base64 32
+echo "NEXT_PUBLIC_API_URL=http://localhost:4000" > apps/web/.env.local
+pnpm infra:up                           # postgres, redis, minio (docker compose)
+pnpm setup                              # install, generate Prisma client, migrate, seed
+pnpm dev                                # API on :4000, web on :3000
+```
+
+Sign in at http://localhost:3000/login with **demo@clickthrough.dev / demo-password-123**.
+
+To run everything in containers instead: `docker compose --profile app up --build`.
+
+## Repository layout
+
+| Path              | What                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| `apps/api`        | Fastify + Prisma REST API (`/v1`), BullMQ worker              |
+| `apps/web`        | Next.js dashboard, editor and hosted player page              |
+| `packages/shared` | zod schemas, RBAC, plans, rules engine and other shared logic |
+| `packages/player` | Framework-agnostic embeddable player SDK                      |
+| `docs/`           | Architecture, decisions, API reference, player SDK            |
+
+## Scripts
+
+| Command                                    | Does                                          |
+| ------------------------------------------ | --------------------------------------------- |
+| `pnpm dev`                                 | API + web in watch mode                       |
+| `pnpm test`                                | Unit + API integration tests (needs PG/Redis) |
+| `pnpm --filter @clickthrough/web test:e2e` | Playwright E2E                                |
+| `pnpm lint` / `pnpm typecheck`             | ESLint / TypeScript                           |
+| `pnpm db:migrate` / `pnpm db:seed`         | Prisma migrations / demo data                 |
+
+API tests use the database in `TEST_DATABASE_URL`
+(default `postgresql://postgres:postgres@localhost:5432/clickthrough_test`) and truncate it
+between tests. **Never point it at a database you care about.**
+
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Decisions](docs/DECISIONS.md)
+- [API reference](docs/API.md)
+- [Player SDK](docs/PLAYER_SDK.md)
+- [Contributing](CONTRIBUTING.md)
