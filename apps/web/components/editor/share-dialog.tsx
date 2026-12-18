@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { api, apiText, ApiError } from '@/lib/api';
 import type { Video } from '@/lib/types';
 import { useEditor } from './store';
+import { LmsExport } from './lms-export';
 
 function CopyField({
   label,
@@ -180,6 +181,7 @@ export function ShareDialog({
             </p>
           )}
         </div>
+        <LmsExport videoId={video.id} published={video.published} />
         <p className="text-[11px] text-muted-foreground">
           You can also pass data in the URL: <code>?ct_first_name=Ada&amp;ct_company=Acme</code>.
         </p>

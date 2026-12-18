@@ -8,6 +8,7 @@ import { QUEUES, queue } from '../lib/queue';
 import { storage } from '../storage';
 import type { Mailer } from './mailer';
 import { buildCsv } from './reports';
+import { emit } from './webhooks';
 
 /** Next run strictly after `after`: daily at hourUtc, or weekly on weekday at hourUtc. */
 export function nextRunAt(
@@ -137,6 +138,18 @@ export async function runSchedule(
     await res.body.dump();
     if (res.statusCode >= 300) throw new Error(`Webhook responded ${res.statusCode}`);
   }
+  await emit(s.workspaceId, 'export.ready', {
+    export: {
+      scheduleId: s.id,
+      name: s.name,
+      runId: run.id,
+      kind: s.kind,
+      rows: done.rows,
+      from: done.rangeFrom?.toISOString() ?? null,
+      to: done.rangeTo?.toISOString() ?? null,
+      url,
+    },
+  });
   return run.id;
 }
 

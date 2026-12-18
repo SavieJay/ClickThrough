@@ -142,3 +142,31 @@ worker "exports" queue: tick every 5 min (due schedules → run → storage → 
 - Report pages live under `/app/reports` (overview, sessions, viewers, scheduled exports) and
   `/app/videos/:id/analytics`. Privacy actions are on the viewer report. Retention is on
   `/app/settings`.
+
+## Public API, webhooks and integrations
+
+```
+API key ──▶ rate limit (per key) ──▶ auth (scopes → permissions) ──▶ idempotency preHandler ──▶ route
+                                                                   (IdempotencyKey row: claim → replay)
+
+domain change (publish, session, answer, identify, export) ──▶ emit(workspace, type, data)
+   ├─ WebhookDelivery row per subscribed endpoint ──▶ BullMQ "webhooks" ──▶ deliver(): signed POST,
+   │                                                   retry schedule via nextRetryAt; tick re-queues overdue
+   └─ one job per integration that wants the event ──▶ BullMQ "integrations" ──▶ adapter.handle()
+                                                        (HubSpot upsert/note) → IntegrationLog
+```
+
+- `emit` never throws and builds payloads only when someone is subscribed. It runs after the
+  change is committed.
+- Every attempt and its outcome is stored, so the delivery log and replay work from the
+  database, not the queue.
+- Integration credentials are envelope-encrypted with `MASTER_KEY`. Adapters (`services/integrations`)
+  share one interface: `parseCredentials`, `parseConfig`, `connect`, `wants` and `handle`.
+  Scaffolded providers have catalogue entries but no adapter, and answer 501.
+- The OpenAPI document is generated from `src/openapi/spec.ts` (zod → JSON Schema) and checked
+  against the live routes by a test.
+- LMS packages (`services/lms`) are built in memory with fflate. The browser bridge is one
+  self-contained function shipped with `Function.prototype.toString()`, so tests run the exact
+  code that goes into the zip.
+- The Zapier app lives in `packages/zapier-app` and is validated with the Zapier platform
+  schema and tester.

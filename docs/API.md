@@ -246,3 +246,167 @@ x-clickthrough-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
 
 { "event": "export.ready", "exportId", "runId", "kind", "rows", "from", "to", "url" }
 ```
+
+## Public API (API keys)
+
+The machine-readable contract is **`GET /v1/openapi.json`** (OpenAPI 3.1, no auth). Every
+operation lists its required scope in `x-required-scope`; a test checks that each documented
+operation exists and is reachable with exactly that scope.
+
+| Scope            | Grants                                                        |
+| ---------------- | ------------------------------------------------------------- |
+| `videos:read`    | List and read videos and interactions; LMS export             |
+| `videos:write`   | Create, update and publish videos and interactions            |
+| `viewers:read`   | Read viewers and their sessions                               |
+| `viewers:write`  | Export, anonymise and erase viewers                           |
+| `reports:read`   | Dashboards, video and session reports                         |
+| `exports:write`  | CSV exports and scheduled exports                             |
+| `webhooks:write` | Webhook endpoints, delivery log, replay, Zapier subscriptions |
+
+`GET /v1/api-key` returns the calling key's name, scopes and workspace (use it to test a key).
+
+### Rate limits
+
+API keys get `API_KEY_RATE_LIMIT` requests per minute **per key** (default 300); other callers
+are limited per IP. Every response carries `x-ratelimit-limit`, `x-ratelimit-remaining` and
+`x-ratelimit-reset`. Over the limit: `429 rate_limited` with `retry-after` (seconds).
+
+### Idempotency
+
+Send `Idempotency-Key: <1–255 visible ASCII characters>` on any `POST`, `PUT`, `PATCH` or
+`DELETE` to make retries safe:
+
+- The first request runs; its response (status < 500, except 401/403/409/429) is stored for
+  24 hours.
+- A retry with the same key and the same method, path and body gets the stored response with
+  `idempotent-replayed: true`, without running again.
+- The same key with a different request: `422 idempotency_key_reused`.
+- A retry while the first is still running: `409 idempotency_in_progress` (retry later).
+- Keys are scoped to the API key (or to the user and workspace for dashboard sessions).
+
+## Webhooks
+
+Endpoints need `webhook:manage` (admin+) or an API key with `webhooks:write`.
+
+| Method | Path                                | Notes                                                                      |
+| ------ | ----------------------------------- | -------------------------------------------------------------------------- |
+| GET    | `/v1/webhook-events`                | Event catalogue with a sample payload for each                             |
+| GET    | `/v1/webhooks`                      | `{ webhooks }` with `last7Days` delivery counts by status                  |
+| POST   | `/v1/webhooks`                      | `{ url, description?, events[], active? }`; 201 with `secret` (shown once) |
+| GET    | `/v1/webhooks/:id`                  |                                                                            |
+| PATCH  | `/v1/webhooks/:id`                  | Any create field; turning on clears the failure streak                     |
+| DELETE | `/v1/webhooks/:id`                  | 204                                                                        |
+| POST   | `/v1/webhooks/:id/rotate-secret`    | `{ secret }`; the old secret stops working at once                         |
+| POST   | `/v1/webhooks/:id/test`             | 202 `{ deliveryId }`: sends a `webhook.test` event                         |
+| GET    | `/v1/webhooks/:id/deliveries`       | `?status=pending\|success\|failed\|dead&event&limit&cursor`                |
+| GET    | `/v1/webhook-deliveries/:id`        | Payload, response code/body (first 2 KB), error, timings                   |
+| POST   | `/v1/webhook-deliveries/:id/replay` | 202 `{ deliveryId }`: new delivery, same event id                          |
+
+**Events:** `video.published`, `video.unpublished`, `session.started`, `session.completed`,
+`response.submitted`, `viewer.identified`, `export.ready`. Anonymised viewers appear as
+`viewer: null`.
+
+**Request:**
+
+```http
+POST <url>
+content-type: application/json
+x-clickthrough-event: session.completed
+x-clickthrough-delivery: <delivery id>
+x-clickthrough-event-id: evt_…
+x-clickthrough-timestamp: 1766080800
+x-clickthrough-signature: t=1766080800,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>
+
+{ "id": "evt_…", "type": "session.completed", "createdAt": "…", "data": { "session", "video", "viewer" } }
+```
+
+**Verifying (Node):**
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+function verify(secret, header, rawBody, toleranceSec = 300) {
+  const parts = Object.fromEntries(header.split(',').map((p) => p.split('=')));
+  const t = Number(parts.t);
+  if (!t || Math.abs(Date.now() / 1000 - t) > toleranceSec) return false;
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
+  return (
+    parts.v1?.length === expected.length &&
+    timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected))
+  );
+}
+```
+
+Answer with any 2xx within 10 seconds. Redirects are not followed. Retries and replays reuse
+the event `id`, so deduplicate on it.
+
+**Retries:** failed attempts retry after 1 min, 5 min, 30 min, 2 h, 6 h, 12 h and 24 h (8
+attempts in all), then the delivery is `dead`. A `410 Gone` or a URL that now resolves to a
+private address stops retrying at once. After 15 dead deliveries in a row, or on `410`, the
+endpoint is turned off with a `disabledReason`; turn it back on with `PATCH { active: true }`.
+
+## Zapier
+
+The Zapier app (`packages/zapier-app`) uses REST hooks with an API key that has
+`webhooks:write`:
+
+| Method | Path                        | Notes                                                                 |
+| ------ | --------------------------- | --------------------------------------------------------------------- |
+| POST   | `/v1/zapier/hooks`          | `{ hookUrl, event }` → 201 `{ id }` (a webhook with `source: zapier`) |
+| DELETE | `/v1/zapier/hooks/:id`      | 204                                                                   |
+| GET    | `/v1/zapier/samples/:event` | Up to 3 recent real events, flattened; a sample if there are none     |
+
+Zapier receives the same signed deliveries. A `410` from Zapier (the Zap was deleted) removes
+the hook.
+
+## Integrations
+
+Session users with `integration:manage` (admin+); not available to API keys.
+
+| Method | Path                              | Notes                                                                   |
+| ------ | --------------------------------- | ----------------------------------------------------------------------- |
+| GET    | `/v1/integrations`                | Every provider with `status: available\|coming_soon` and its connection |
+| PUT    | `/v1/integrations/:provider`      | `{ credentials?, config? }`: connect, or update settings                |
+| PATCH  | `/v1/integrations/:provider`      | `{ active?, config? }`                                                  |
+| DELETE | `/v1/integrations/:provider`      | 204                                                                     |
+| GET    | `/v1/integrations/:provider/logs` | Last 50 sync results                                                    |
+
+Providers that are not built yet answer `501 not_implemented`.
+
+**HubSpot:** `credentials: { accessToken }` (a private-app token with
+`crm.objects.contacts.write` and `crm.schemas.contacts.write`). On connect the token is checked
+and ClickThrough creates its contact properties (`clickthrough_last_video`,
+`clickthrough_last_activity`, `clickthrough_last_progress`, `clickthrough_last_score`,
+`clickthrough_report_url`). `config`:
+
+```json
+{
+  "events": ["viewer.identified", "response.submitted", "session.completed"],
+  "createNotes": true,
+  "fieldMap": { "company": "company", "role": "jobtitle" }
+}
+```
+
+Contacts are upserted by email; `fieldMap` copies viewer attributes to HubSpot properties.
+Only form responses are synced. A completed session also adds a note to the contact.
+Viewers without an email are skipped.
+
+## LMS export
+
+`GET /v1/videos/:id/lms-export?format=scorm12|scorm2004|xapi|cmi5&completion=watched|passed&masteryScore=0–100`
+(`video:read`; API scope `videos:read`). The video must be published (409 otherwise). With
+`completion=passed`, `masteryScore` defaults to the video's passing score; if there is none,
+the request is a 400.
+
+The zip contains the manifest (`imsmanifest.xml`, `tincan.xml` or `cmi5.xml`), an
+`index.html` that embeds `/embed/:publicId`, and `clickthrough-lms.js`. That script listens to
+the player's `ready`, `answer` and `complete` messages and reports to the LMS:
+
+| Format     | Reports                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SCORM 1.2  | `lesson_status` incomplete → completed, or passed/failed against the mastery score; score; session time                                                         |
+| SCORM 2004 | `completion_status`, `success_status`, `score.scaled`, `session_time`; LMS `scaled_passing_score` wins                                                          |
+| xAPI       | `initialized`, `answered` (per question), `completed`, `passed`/`failed`, `terminated`                                                                          |
+| cmi5       | Fetch-URL token, `LMS.LaunchData`; `initialized`, `completed`, `passed`/`failed` (moveOn), `terminated`; no completion in Browse/Review; returns to `returnURL` |
+
+If the video has an embed allowlist, add the LMS domain to it.

@@ -21,6 +21,7 @@ export const TENANT_MODELS = new Set<string>([
   'Webhook',
   'WebhookDelivery',
   'Integration',
+  'IntegrationLog',
   'AuditLog',
   'Membership',
   'TranscriptChunk',

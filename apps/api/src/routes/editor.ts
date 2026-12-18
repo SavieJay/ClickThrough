@@ -16,6 +16,8 @@ import { env } from '../lib/env';
 import { hashPassword, publicId } from '../lib/crypto';
 import { parse } from '../lib/validate';
 import { badRequest, conflict, notFound } from '../lib/errors';
+import { emit } from '../services/webhooks';
+import { videoRef } from '../services/event-payloads';
 import { auditActor, requireWorkspace } from '../plugins/auth';
 import type { TenantDb } from '../lib/tenant';
 import { audit } from '../services/audit';
@@ -93,6 +95,7 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
         include: { tags: { include: { tag: true } }, folder: true },
       });
       await audit(auditActor(req), 'video.publish', { type: 'video', id: v.id });
+      await emit(req.ctx.workspaceId, 'video.published', { video: videoRef(updated) }, req.log);
       return { ...toVideoDTO(updated), shareUrl: `${env().WEB_ORIGIN}/v/${v.publicId}` };
     },
   );
@@ -107,6 +110,8 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!count) throw notFound('Video');
       await audit(auditActor(req), 'video.unpublish', { type: 'video', id: req.params.id });
+      const v = await req.ctx.db.video.findUniqueOrThrow({ where: { id: req.params.id } });
+      await emit(req.ctx.workspaceId, 'video.unpublished', { video: videoRef(v) }, req.log);
       return { published: false };
     },
   );

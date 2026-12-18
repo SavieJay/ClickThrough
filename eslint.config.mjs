@@ -33,5 +33,11 @@ export default tseslint.config(
       'no-new-func': 'error',
     },
   },
+  {
+    // The Zapier platform loads apps as CommonJS.
+    files: ['packages/zapier-app/index.js'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
   prettier,
 );

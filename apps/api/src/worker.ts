@@ -11,6 +11,9 @@ import { ingestBatch, type EventBatchJob } from './services/ingest';
 import { enqueueDueExports, runSchedule } from './services/exports';
 import { applyRetention } from './services/privacy';
 import { ConsoleMailer } from './services/mailer';
+import { deliver, requeueOverdueDeliveries } from './services/webhooks';
+import { processIntegrationJob, type IntegrationJob } from './services/integrations';
+import { purgeIdempotencyKeys } from './plugins/idempotency';
 
 const log = pino({ level: env().LOG_LEVEL, name: 'worker' });
 // Swap for an SMTP/SES adapter in production; the interface is the same.
@@ -28,14 +31,17 @@ export const processors: Partial<Record<string, Processor>> = {
       : runTranslation(data.translationId);
   },
   [QUEUES.events]: (job) => ingestBatch(job.data as EventBatchJob),
+  [QUEUES.webhooks]: (job) => deliver((job.data as { deliveryId: string }).deliveryId),
+  [QUEUES.integrations]: (job) =>
+    processIntegrationJob(job.data as IntegrationJob, job.attemptsMade + 1, job.opts.attempts ?? 1),
   [QUEUES.exports]: (job) => {
     switch (job.name) {
       case 'tick':
-        return enqueueDueExports();
+        return Promise.all([enqueueDueExports(), requeueOverdueDeliveries()]);
       case 'schedule':
         return runSchedule((job.data as { scheduleId: string }).scheduleId, mailer);
       case 'retention':
-        return applyRetention();
+        return Promise.all([applyRetention(), purgeIdempotencyKeys()]);
       default:
         throw new Error(`unknown exports job ${job.name}`);
     }

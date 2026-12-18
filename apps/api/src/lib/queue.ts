@@ -6,6 +6,7 @@ export const QUEUES = {
   media: 'media',
   events: 'events',
   webhooks: 'webhooks',
+  integrations: 'integrations',
   exports: 'exports',
   ai: 'ai',
   deadLetter: 'dead-letter',

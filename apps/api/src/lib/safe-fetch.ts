@@ -98,7 +98,9 @@ export async function validateUrl(
   }
   const addresses = isIP(host)
     ? [{ address: host, family: isIP(host) as 4 | 6 }]
-    : await lookup(host, { all: true });
+    : await lookup(host, { all: true }).catch(() => {
+        throw new SsrfError('Host did not resolve');
+      });
   if (addresses.length === 0) throw new SsrfError('Host did not resolve');
   for (const a of addresses) {
     if (!isPublicAddress(a.address)) throw new SsrfError('That address is not allowed');

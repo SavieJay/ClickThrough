@@ -278,8 +278,8 @@ model Video {
   updatedAt      DateTime        @updatedAt
   deletedAt      DateTime?
 
-  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  folder       Folder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  workspace    Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folder       Folder?            @relation(fields: [folderId], references: [id], onDelete: SetNull)
   tags         VideoTag[]
   interactions Interaction[]
   scenes       Scene[]
@@ -507,7 +507,7 @@ model ExportRun {
 
 /// Transcript windows with embeddings for retrieval. `embedding` is pgvector(512) with an HNSW index (raw SQL migration).
 model TranscriptChunk {
-  id          String                       @id @default(cuid())
+  id          String                      @id @default(cuid())
   workspaceId String
   videoId     String
   lang        String
@@ -517,8 +517,8 @@ model TranscriptChunk {
   text        String
   embedModel  String
   embedding   Unsupported("vector(512)")?
-  createdAt   DateTime                     @default(now())
-  video       Video                        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  createdAt   DateTime                    @default(now())
+  video       Video                       @relation(fields: [videoId], references: [id], onDelete: Cascade)
 
   @@unique([videoId, lang, idx])
   @@index([workspaceId, videoId])
@@ -571,15 +571,21 @@ model AiUsage {
 // ───────────────────────────────── Integrations ─────────────────────────────────
 
 model Webhook {
-  id          String            @id @default(cuid())
-  workspaceId String
-  url         String
-  events      String[]
-  secretEnc   String // envelope-encrypted signing secret
-  active      Boolean           @default(true)
-  createdAt   DateTime          @default(now())
-  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  deliveries  WebhookDelivery[]
+  id             String            @id @default(cuid())
+  workspaceId    String
+  url            String
+  description    String?
+  events         String[]
+  secretEnc      String // envelope-encrypted signing secret
+  source         String            @default("api") // api | zapier
+  active         Boolean           @default(true)
+  failureStreak  Int               @default(0)
+  disabledReason String?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries     WebhookDelivery[]
 
   @@index([workspaceId])
 }
@@ -592,46 +598,73 @@ enum DeliveryStatus {
 }
 
 model WebhookDelivery {
-  id           String         @id @default(cuid())
-  workspaceId  String
-  webhookId    String
-  event        String
-  payload      Json
-  status       DeliveryStatus @default(pending)
-  attempts     Int            @default(0)
-  responseCode Int?
-  responseBody String?
-  nextRetryAt  DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  webhook      Webhook        @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  id            String         @id @default(cuid())
+  workspaceId   String
+  webhookId     String
+  event         String
+  eventId       String // stable id of the event; the same for replays
+  payload       Json
+  status        DeliveryStatus @default(pending)
+  attempts      Int            @default(0)
+  responseCode  Int?
+  responseBody  String?
+  error         String?
+  durationMs    Int?
+  replayOfId    String?
+  nextRetryAt   DateTime?
+  lastAttemptAt DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  webhook       Webhook        @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 
   @@index([webhookId, createdAt])
+  @@index([workspaceId, createdAt])
 }
 
 model Integration {
-  id             String    @id @default(cuid())
+  id             String           @id @default(cuid())
   workspaceId    String
-  provider       String // hubspot | salesforce | zapier | ga4 | meta_pixel | google_sheets | mailchimp
+  provider       String // hubspot | zapier | salesforce | ga4 | meta_pixel | google_sheets | mailchimp | slack
   credentialsEnc String? // envelope-encrypted JSON
-  config         Json      @default("{}")
-  active         Boolean   @default(true)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  config         Json             @default("{}")
+  active         Boolean          @default(true)
+  status         String           @default("connected") // connected | error
+  lastError      String?
+  lastSyncAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  logs           IntegrationLog[]
 
   @@unique([workspaceId, provider])
 }
 
-// Idempotency keys for mutating public API calls.
+model IntegrationLog {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  integrationId String
+  event         String
+  status        String // success | failed | skipped
+  detail        String?
+  createdAt     DateTime    @default(now())
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId, createdAt])
+}
+
+// Idempotency keys for mutating API calls. The id is sha256(principal + client key), so two
+// API keys can use the same Idempotency-Key value without colliding.
 model IdempotencyKey {
-  key          String   @id
-  workspaceId  String
+  id           String   @id
+  workspaceId  String?
   method       String
   path         String
-  statusCode   Int
-  responseBody Json
+  requestHash  String
+  state        String   @default("in_flight") // in_flight | done
+  statusCode   Int?
+  responseBody Json?
   createdAt    DateTime @default(now())
+  expiresAt    DateTime
 
-  @@index([createdAt])
+  @@index([expiresAt])
 }

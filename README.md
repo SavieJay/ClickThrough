@@ -2,7 +2,9 @@
 
 Interactive video for teams. Import or upload a video, layer questions, buttons, hotspots, forms
 and branching paths on a timeline, publish it by link or embed, and see a per-viewer report of what
-each person watched, answered and clicked.
+each person watched, answered and clicked. Connect it to other tools through a scoped REST API
+(OpenAPI at `/v1/openapi.json`), signed webhooks, Zapier and HubSpot, or ship videos to an LMS as
+SCORM 1.2, SCORM 2004, xAPI or cmi5 packages.
 
 > **Status:** under active development, phase by phase. See [docs/PLAN.md](docs/PLAN.md) and the
 > final report in [docs/STATUS.md](docs/STATUS.md).
@@ -33,13 +35,14 @@ To run everything in containers instead: `docker compose --profile app up --buil
 
 ## Repository layout
 
-| Path              | What                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `apps/api`        | Fastify + Prisma REST API (`/v1`), BullMQ worker              |
-| `apps/web`        | Next.js dashboard, editor and hosted player page              |
-| `packages/shared` | zod schemas, RBAC, plans, rules engine and other shared logic |
-| `packages/player` | Framework-agnostic embeddable player SDK                      |
-| `docs/`           | Architecture, decisions, API reference, player SDK            |
+| Path                  | What                                                          |
+| --------------------- | ------------------------------------------------------------- |
+| `apps/api`            | Fastify + Prisma REST API (`/v1`), BullMQ worker              |
+| `apps/web`            | Next.js dashboard, editor and hosted player page              |
+| `packages/shared`     | zod schemas, RBAC, plans, rules engine and other shared logic |
+| `packages/player`     | Framework-agnostic embeddable player SDK                      |
+| `packages/zapier-app` | Zapier app (REST-hook triggers); deploy with the Zapier CLI   |
+| `docs/`               | Architecture, decisions, API reference, player SDK            |
 
 ## Scripts
 

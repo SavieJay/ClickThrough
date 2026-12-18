@@ -9,7 +9,8 @@ import { env } from './lib/env';
 import { redis } from './lib/redis';
 import { HttpError } from './lib/errors';
 import { TenantViolationError } from './lib/tenant';
-import authPlugin from './plugins/auth';
+import authPlugin, { API_KEY_PREFIX } from './plugins/auth';
+import idempotencyPlugin from './plugins/idempotency';
 import healthRoutes from './routes/health';
 import authRoutes from './routes/auth';
 import oauthRoutes from './routes/oauth';
@@ -20,6 +21,11 @@ import mediaRoutes, { localUploadRoutes } from './routes/media';
 import publicRoutes from './routes/public';
 import genieRoutes from './routes/genie';
 import reportRoutes from './routes/reports';
+import webhookRoutes from './routes/webhooks';
+import apiMetaRoutes from './routes/api-meta';
+import zapierRoutes from './routes/zapier';
+import integrationRoutes from './routes/integrations';
+import lmsRoutes from './routes/lms';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
@@ -65,18 +71,33 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       'idempotency-key',
     ],
     // Browsers need ETag from part uploads to complete a multipart upload.
-    exposedHeaders: ['etag'],
+    exposedHeaders: [
+      'etag',
+      'idempotent-replayed',
+      'x-ratelimit-limit',
+      'x-ratelimit-remaining',
+      'x-ratelimit-reset',
+      'retry-after',
+    ],
   });
   await app.register(cookie);
   await app.register(rateLimit, {
     global: true,
-    max: 600,
     timeWindow: '1 minute',
     redis: e.RATE_LIMIT_DISABLED ? undefined : redis(),
     allowList: () => e.RATE_LIMIT_DISABLED,
     nameSpace: 'ct-rl:',
+    // API keys get their own bucket (by key prefix); browsers and viewers are limited per IP.
+    keyGenerator: (req) => {
+      const authz = req.headers.authorization;
+      if (authz?.startsWith(`Bearer ${API_KEY_PREFIX}`))
+        return `key:${authz.slice(7, 7 + API_KEY_PREFIX.length + 8)}`;
+      return req.ip;
+    },
+    max: (_req, key) => (key.startsWith('key:') ? e.API_KEY_RATE_LIMIT : 600),
   });
   await app.register(authPlugin);
+  await app.register(idempotencyPlugin);
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) {
@@ -122,6 +143,11 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(publicRoutes);
       await v1.register(genieRoutes);
       await v1.register(reportRoutes);
+      await v1.register(webhookRoutes);
+      await v1.register(apiMetaRoutes);
+      await v1.register(zapierRoutes);
+      await v1.register(integrationRoutes);
+      await v1.register(lmsRoutes);
     },
     { prefix: '/v1' },
   );

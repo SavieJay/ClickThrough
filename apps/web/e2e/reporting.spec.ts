@@ -52,6 +52,19 @@ test('author → anonymous viewer → per-viewer report and CSV', async ({ page,
   await expect(link).toHaveValue(/\/v\/[A-Za-z0-9_-]+$/);
   const publicId = (await link.inputValue()).split('/').pop()!;
 
+  // The published video can be exported as an LMS package.
+  const lms = share.getByRole('group', { name: 'LMS package' });
+  await lms.getByLabel('Standard').selectOption('scorm2004');
+  await lms.getByLabel('Complete when').selectOption('passed');
+  await lms.getByLabel('Passing score (%)').fill('75');
+  const pkg = page.waitForEvent('download');
+  await lms.getByRole('button', { name: 'Download' }).click();
+  const zip = await pkg;
+  expect(zip.suggestedFilename()).toMatch(/-scorm2004\.zip$/);
+  const bytes = await readFile((await zip.path())!);
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(await axe(page)).toEqual([]);
+
   // Anonymous viewer in a fresh, cookie-less context.
   const ctx = await browser.newContext();
   const v = await ctx.newPage();

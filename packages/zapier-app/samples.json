@@ -1,0 +1,198 @@
+{
+  "video.published": {
+    "id": "evt_sample",
+    "event": "video.published",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    }
+  },
+  "video.unpublished": {
+    "id": "evt_sample",
+    "event": "video.unpublished",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    }
+  },
+  "session.started": {
+    "id": "evt_sample",
+    "event": "session.started",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "session": {
+      "id": "clses000000000000000000",
+      "startedAt": "2026-12-18T09:30:00.000Z",
+      "completed": false,
+      "completedAt": null,
+      "watchedSeconds": 0,
+      "progressPct": 0,
+      "score": null,
+      "maxScore": null,
+      "scorePct": null,
+      "passed": null,
+      "locale": "en",
+      "referrer": "https://intranet.example.com/",
+      "utm": {
+        "utm_source": "newsletter"
+      },
+      "reportUrl": "https://app.example.com/app/reports/sessions/clses000000000000000000"
+    },
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    },
+    "viewer": null
+  },
+  "session.completed": {
+    "id": "evt_sample",
+    "event": "session.completed",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "session": {
+      "id": "clses000000000000000000",
+      "startedAt": "2026-12-18T09:30:00.000Z",
+      "completed": true,
+      "completedAt": "2026-12-18T09:41:02.000Z",
+      "watchedSeconds": 634,
+      "progressPct": 100,
+      "score": 20,
+      "maxScore": 20,
+      "scorePct": 100,
+      "passed": true,
+      "locale": "en",
+      "referrer": "https://intranet.example.com/",
+      "utm": {
+        "utm_source": "newsletter"
+      },
+      "reportUrl": "https://app.example.com/app/reports/sessions/clses000000000000000000"
+    },
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    },
+    "viewer": {
+      "id": "clvwr000000000000000000",
+      "email": "avery@example.com",
+      "name": "Avery Stone",
+      "externalId": null,
+      "attributes": {
+        "company": "Northwind"
+      }
+    }
+  },
+  "response.submitted": {
+    "id": "evt_sample",
+    "event": "response.submitted",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "response": {
+      "id": "clrsp000000000000000000",
+      "interactionId": "q_fire_exits",
+      "type": "question.multiple_choice",
+      "label": "What should you do first when the fire alarm sounds?",
+      "answer": "Walk to the nearest marked exit",
+      "rawAnswer": {
+        "optionIds": ["b"]
+      },
+      "isCorrect": true,
+      "score": 10,
+      "attemptNo": 1,
+      "timecode": 20,
+      "createdAt": "2026-12-18T09:31:10.000Z"
+    },
+    "session": {
+      "id": "clses000000000000000000",
+      "startedAt": "2026-12-18T09:30:00.000Z",
+      "completed": false,
+      "completedAt": null,
+      "watchedSeconds": 634,
+      "progressPct": 100,
+      "score": 20,
+      "maxScore": 20,
+      "scorePct": 100,
+      "passed": true,
+      "locale": "en",
+      "referrer": "https://intranet.example.com/",
+      "utm": {
+        "utm_source": "newsletter"
+      },
+      "reportUrl": "https://app.example.com/app/reports/sessions/clses000000000000000000"
+    },
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    },
+    "viewer": {
+      "id": "clvwr000000000000000000",
+      "email": "avery@example.com",
+      "name": "Avery Stone",
+      "externalId": null,
+      "attributes": {
+        "company": "Northwind"
+      }
+    }
+  },
+  "viewer.identified": {
+    "id": "evt_sample",
+    "event": "viewer.identified",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "session": {
+      "id": "clses000000000000000000",
+      "startedAt": "2026-12-18T09:30:00.000Z",
+      "completed": false,
+      "completedAt": null,
+      "watchedSeconds": 634,
+      "progressPct": 100,
+      "score": 20,
+      "maxScore": 20,
+      "scorePct": 100,
+      "passed": true,
+      "locale": "en",
+      "referrer": "https://intranet.example.com/",
+      "utm": {
+        "utm_source": "newsletter"
+      },
+      "reportUrl": "https://app.example.com/app/reports/sessions/clses000000000000000000"
+    },
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    },
+    "viewer": {
+      "id": "clvwr000000000000000000",
+      "email": "avery@example.com",
+      "name": "Avery Stone",
+      "externalId": null,
+      "attributes": {
+        "company": "Northwind"
+      }
+    }
+  },
+  "export.ready": {
+    "id": "evt_sample",
+    "event": "export.ready",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "export": {
+      "scheduleId": "clsch000000000000000000",
+      "name": "Weekly quiz results",
+      "runId": "clrun000000000000000000",
+      "kind": "responses",
+      "rows": 42,
+      "from": "2026-12-11T06:00:00.000Z",
+      "to": "2026-12-18T06:00:00.000Z",
+      "url": "https://api.example.com/v1/exports/download/clrun000000000000000000?exp=1766642400&sig=…"
+    }
+  }
+}

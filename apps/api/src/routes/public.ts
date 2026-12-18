@@ -1,3 +1,5 @@
+import { emit } from '../services/webhooks';
+import { responseEventData, sessionEventData } from '../services/event-payloads';
 import { enqueueEvents, ingestBatch, ingestMode } from '../services/ingest';
 import { ask, assertAiAllowed } from '../ai/genie';
 import { randomBytes } from 'node:crypto';
@@ -207,6 +209,7 @@ async function identify(
         },
       });
   await db.viewSession.update({ where: { id: sessionId }, data: { viewerId: viewer.id } });
+  if (viewer.email) await emit(workspaceId, 'viewer.identified', () => sessionEventData(sessionId));
   return viewer;
 }
 
@@ -315,6 +318,7 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
           locale: body.locale ?? null,
         },
       });
+      await emit(v.workspaceId, 'session.started', () => sessionEventData(session.id), req.log);
       return reply.code(201).send({
         sessionId: session.id,
         sessionToken: sessionToken(session.id),
@@ -404,7 +408,7 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const result = scoreAnswer(it, answer);
-      await db.response.create({
+      const stored = await db.response.create({
         data: {
           workspaceId: session.workspaceId,
           sessionId: session.id,
@@ -424,6 +428,12 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
       const sessionResult = isQuestion(it.type)
         ? await rescoreSession(session.workspaceId, session.id, session.videoId)
         : null;
+      await emit(
+        session.workspaceId,
+        'response.submitted',
+        () => responseEventData(stored),
+        req.log,
+      );
       const cfg = it.config as { showCorrectAnswer?: boolean };
       const reveal =
         result.isCorrect === false && cfg.showCorrectAnswer && attemptsLeft === 0

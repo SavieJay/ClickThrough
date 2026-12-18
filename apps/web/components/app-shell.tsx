@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BarChart3, Film, Settings, Users, LogOut } from 'lucide-react';
+import { BarChart3, Film, Plug, Settings, Users, LogOut } from 'lucide-react';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 const NAV = [
   { href: '/app', label: 'Videos', icon: Film },
   { href: '/app/reports', label: 'Reports', icon: BarChart3 },
+  { href: '/app/integrations', label: 'Integrations', icon: Plug },
   { href: '/app/settings/members', label: 'Team', icon: Users },
   { href: '/app/settings', label: 'Settings', icon: Settings },
 ];

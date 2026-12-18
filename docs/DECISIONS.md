@@ -351,3 +351,82 @@ validated blue, so no legend is needed. Each has a hover tooltip, an `aria-label
 as table" view, so no value is available only as a graphic. The SVG is drawn at its measured
 width, so axis text stays at a readable size. The demo seed adds 140 deterministic synthetic
 sessions (example.com viewers) so the reports are not empty.
+
+### D42. Public API: one spec, checked against the routes
+
+The public API is the same `/v1` API the dashboard uses, reached with an API key. There is no
+second set of routes. `src/openapi/spec.ts` lists every operation available to API keys with
+its scope, query/body (the shared zod schemas) and response schema, and generates OpenAPI 3.1.
+A test builds the document, validates it with swagger-parser, and calls every operation with a
+key that has exactly the documented scope (it must not get 403) and with a key that lacks it
+(it must get 403). So the document cannot drift from the code. The recursive interaction
+`conditions` type is documented as a free-form object.
+
+### D43. Per-key rate limits and stored idempotency
+
+Rate limits are counted per API key (`API_KEY_RATE_LIMIT`, default 300/min) and per IP for
+everything else, in Redis. Idempotency keys are stored in Postgres, not Redis, so a replayed
+answer survives a Redis flush. The row id is `sha256(principal + key)`. A row is claimed with
+`createMany … skipDuplicates`, so two concurrent requests cannot both run. The stored response
+is replayed only for the same request hash. Responses that should be retried for real (5xx,
+401/403/409/429) are not stored, and their claim is released. Keys expire after 24 hours; the
+nightly job removes them.
+
+### D44. Webhooks: database-driven deliveries
+
+Each endpoint has its own secret, encrypted with `MASTER_KEY`. It is shown once at creation or
+rotation. The signature header follows the common `t=…,v1=…` scheme over `t.body`.
+
+Each delivery is a row that records status, attempts, `nextRetryAt`, response and duration.
+The queue job is only a trigger. A 5-minute tick re-queues any delivery that is more than 15
+minutes overdue, so a lost job delays a delivery but never drops it. Replay creates a new
+delivery with the same event id, and the log shows it as a replay.
+
+Endpoints that keep failing are turned off after 15 dead deliveries in a row, and at once on
+`410 Gone`. A Zapier hook that answers 410 is deleted, which is the REST-hook contract. Every
+attempt re-runs the SSRF check, with no redirects. The old per-schedule export webhook URL
+(D39) remains as a simple notice; `export.ready` is also sent to webhook endpoints.
+
+### D45. Integrations: adapters behind one queue; HubSpot via private-app token
+
+An integration is a row per workspace and provider with encrypted credentials and a JSON
+config. `emit` adds one job per integration that `wants` the event. One job per provider keeps
+retries from repeating another provider's side effects. HubSpot uses a private-app token rather
+than OAuth: it needs no app registration or public callback URL, and a workspace admin can
+create one in a minute. Marketplace OAuth can be added later behind the same adapter.
+
+- **Contacts:** upserted by email through the batch upsert endpoint, so replays are harmless.
+- **Rate limits:** a 429 with a short `Retry-After` (10 s or less) is waited out in the job.
+  A longer one goes back to the queue's backoff.
+- **Auth failures:** a 401 or 403 marks the integration `error` and stops retrying.
+
+Salesforce, GA4, Meta Pixel, Google Sheets, Mailchimp and Slack are listed as "coming soon".
+They answer 501, and webhooks or Zapier cover them in the meantime.
+
+### D46. Zapier app as a workspace package
+
+`packages/zapier-app` is a CommonJS Zapier platform app with one REST-hook trigger per event
+and custom auth that tests the key with `GET /v1/api-key`. Its `samples.json` is generated from
+the API's event samples, and an API test fails if the two drift. Tests validate the definition
+with Zapier's own schema and run every operation through `zapier-platform-core`'s app tester
+against a local stub. Publishing to Zapier (`zapier push`) needs a Zapier account and is not
+part of CI.
+
+### D47. LMS packages stream the hosted player
+
+Packages contain a launch page, the manifest and a bridge script. They do not contain the
+video. The page embeds `/embed/:publicId`, so packages stay small, republished edits reach
+learners without re-uploading, and analytics keep working. The trade-off is that learners need
+network access to ClickThrough, and a video's embed allowlist must include the LMS domain.
+
+- **Bridge:** listens only to messages from the player iframe's origin and window.
+- **Mastery:** the LMS's own mastery or passing score wins over the package's.
+- **Leaving early:** suspends the attempt (SCORM `exit=suspend`) instead of completing it.
+- **Validation:** every manifest is checked with xmllint. Structure is checked with
+  fast-xml-parser: identifiers resolve, and every referenced file is in the zip. cmi5 is
+  validated against the official CourseStructure XSD, vendored as a test fixture under
+  Apache-2.0.
+- **SCORM schemas:** ADL's XSDs are hosted where this environment cannot fetch them, so SCORM
+  manifests get the structural checks only.
+- **Runtime tests:** the runtime runs in a separate VM context against mock SCORM 1.2 and 2004
+  APIs and a mock LRS.

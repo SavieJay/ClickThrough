@@ -17,3 +17,4 @@ export * from './manifest';
 export * from './events';
 export * from './vtt';
 export * from './content-strings';
+export * from './schemas/integrations';

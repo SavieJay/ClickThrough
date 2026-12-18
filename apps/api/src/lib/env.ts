@@ -92,6 +92,10 @@ export const envSchema = z.object({
   /** Days to keep raw player events when a workspace sets no retention of its own. */
   DEFAULT_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(395),
   RATE_LIMIT_DISABLED: bool,
+  /** Requests per minute for each API key (session traffic is limited per IP). */
+  API_KEY_RATE_LIMIT: z.coerce.number().int().min(1).default(300),
+  /** HubSpot API base URL (overridable for tests and sandboxes). */
+  HUBSPOT_API_BASE: z.string().url().default('https://api.hubapi.com'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
 });
 

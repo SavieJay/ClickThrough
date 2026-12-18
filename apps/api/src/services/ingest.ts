@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db';
 import { QUEUES, queue } from '../lib/queue';
 import { env } from '../lib/env';
+import { emit } from './webhooks';
+import { sessionEventData } from './event-payloads';
 
 export interface IncomingEvent {
   id: string;
@@ -45,7 +47,7 @@ export async function ingestBatch(
   job: EventBatchJob,
 ): Promise<{ accepted: number; duplicates: number }> {
   const unique = job.events.filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
-  return prisma().$transaction(
+  const { completedNow, ...result } = await prisma().$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${job.sessionId}))`;
       const session = await tx.viewSession.findUnique({
@@ -53,7 +55,7 @@ export async function ingestBatch(
         include: { video: { select: { durationSec: true } } },
       });
       if (!session || session.workspaceId !== job.workspaceId)
-        return { accepted: 0, duplicates: 0 };
+        return { accepted: 0, duplicates: 0, completedNow: false };
 
       // Clamp clock skew: never after receipt, at most a day before it.
       const now = job.receivedAt;
@@ -69,11 +71,28 @@ export async function ingestBatch(
           ts: new Date(Math.min(now, Math.max(e.ts, now - 86_400_000))),
         })),
       });
-      if (created.count > 0) await recomputeSession(tx, session.id, session.video.durationSec ?? 0);
-      return { accepted: created.count, duplicates: job.events.length - created.count };
+      let completedNow = false;
+      if (created.count > 0) {
+        await recomputeSession(tx, session.id, session.video.durationSec ?? 0);
+        if (!session.completed)
+          completedNow = !!(
+            await tx.viewSession.findUnique({
+              where: { id: session.id },
+              select: { completed: true },
+            })
+          )?.completed;
+      }
+      return {
+        accepted: created.count,
+        duplicates: job.events.length - created.count,
+        completedNow,
+      };
     },
     { timeout: 20_000 },
   );
+  if (completedNow)
+    await emit(job.workspaceId, 'session.completed', () => sessionEventData(job.sessionId));
+  return result;
 }
 
 type Tx = Prisma.TransactionClient;
