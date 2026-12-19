@@ -55,6 +55,27 @@ function requestHost(req: NextRequest): string {
 const notFound = () =>
   new NextResponse('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
 
+/** Per-request nonce; Next.js reads it from the request's CSP header and tags its scripts. */
+function nonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function withCsp(req: NextRequest, frameAncestors: string) {
+  const n = nonce();
+  const csp = buildCsp(frameAncestors, {
+    apiOrigin,
+    dev: process.env.NODE_ENV !== 'production',
+    nonce: n,
+  });
+  const headers = new Headers(req.headers);
+  headers.set('content-security-policy', csp);
+  headers.set('x-nonce', n);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set('Content-Security-Policy', csp);
+  return res;
+}
+
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const host = requestHost(req);
@@ -62,21 +83,17 @@ export async function proxy(req: NextRequest) {
   const m = /^\/(v|embed)\/([^/]+)\/?$/.exec(path);
 
   if (!m) {
-    if (!customHost || path === '/embed.js') return NextResponse.next();
-    return notFound(); // the dashboard and sign-in never load on a custom domain
+    if (customHost && path !== '/embed.js') return notFound(); // no dashboard on custom domains
+    if (path === '/embed.js') return NextResponse.next();
+    // Dashboard, sign-in and other pages may never be framed.
+    return withCsp(req, "'none'");
   }
 
   const id = m[2]!;
   const valid = /^[A-Za-z0-9_-]{4,32}$/.test(id);
   const policy = valid ? await policyFor(id) : { frameAncestors: "'none'", customDomain: null };
   if (customHost && policy.customDomain !== customHost) return notFound();
-
-  const res = NextResponse.next();
-  res.headers.set(
-    'Content-Security-Policy',
-    buildCsp(policy.frameAncestors, { apiOrigin, dev: process.env.NODE_ENV !== 'production' }),
-  );
-  return res;
+  return withCsp(req, policy.frameAncestors);
 }
 
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };

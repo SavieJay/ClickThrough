@@ -10,15 +10,15 @@ import { processVideo } from './jobs/media';
 import { ingestBatch, type EventBatchJob } from './services/ingest';
 import { enqueueDueExports, runSchedule } from './services/exports';
 import { applyRetention } from './services/privacy';
-import { ConsoleMailer } from './services/mailer';
+import { createMailer } from './services/mailer';
 import { deliver, requeueOverdueDeliveries } from './services/webhooks';
 import { reportUsage, sendTrialEmails } from './services/billing';
 import { processIntegrationJob, type IntegrationJob } from './services/integrations';
 import { purgeIdempotencyKeys } from './plugins/idempotency';
 
 const log = pino({ level: env().LOG_LEVEL, name: 'worker' });
-// Swap for an SMTP/SES adapter in production; the interface is the same.
-const mailer = new ConsoleMailer();
+// Console in development; SMTP when MAIL_DRIVER=smtp.
+const mailer = createMailer();
 
 type Processor = (job: Job) => Promise<unknown>;
 

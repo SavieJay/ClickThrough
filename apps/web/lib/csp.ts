@@ -1,8 +1,16 @@
 /** Content-Security-Policy shared by next.config (dashboard) and proxy.ts (player pages). */
-export function buildCsp(frameAncestors: string, opts: { apiOrigin: string; dev: boolean }) {
+export function buildCsp(
+  frameAncestors: string,
+  opts: { apiOrigin: string; dev: boolean; nonce?: string },
+) {
+  // With a nonce: only scripts carrying it, and scripts they load ('strict-dynamic'), run.
+  // Without one (static files only), fall back to same-origin and the video hosts' APIs.
+  const scripts = opts.nonce
+    ? `'nonce-${opts.nonce}' 'strict-dynamic'`
+    : "'self' https://www.youtube.com https://player.vimeo.com https://fast.wistia.com https://fast.wistia.net";
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${opts.dev ? " 'unsafe-eval'" : ''} https://www.youtube.com https://player.vimeo.com https://fast.wistia.com https://fast.wistia.net`,
+    `script-src ${scripts}${opts.dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `connect-src 'self' ${opts.apiOrigin} https: ${opts.dev ? 'ws:' : ''}`.trim(),
     "img-src 'self' data: blob: https: http:",

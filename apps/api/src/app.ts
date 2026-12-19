@@ -32,7 +32,7 @@ import securityRoutes from './routes/security';
 import { scimRoutes, scimTokenRoutes } from './routes/scim';
 import { workspaceForDomain } from './services/custom-domains';
 import { ssoAdminRoutes, ssoAuthRoutes } from './routes/sso';
-import { ConsoleMailer, type Mailer } from './services/mailer';
+import { createMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
   mailer?: Mailer;
@@ -59,7 +59,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
     routerOptions: { maxParamLength: 1024 },
     genReqId: () => crypto.randomUUID(),
   });
-  const mailer = opts.mailer ?? new ConsoleMailer(app.log);
+  const mailer = opts.mailer ?? createMailer(app.log);
 
   await app.register(helmet, {
     // The API serves JSON only; lock everything down.

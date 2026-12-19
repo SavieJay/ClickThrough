@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormError } from '@/components/auth/field';
+import { SettingsHeader } from '@/components/settings/settings-header';
 
 interface Workspace {
   id: string;
@@ -50,8 +51,8 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-2xl font-semibold">Workspace settings</h1>
-      <form onSubmit={save} className="mt-6 space-y-6">
+      <SettingsHeader />
+      <form onSubmit={save} className="space-y-6">
         <FormError message={error} />
         <div>
           <Label htmlFor="ws-name">Workspace name</Label>

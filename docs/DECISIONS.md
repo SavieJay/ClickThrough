@@ -430,3 +430,147 @@ network access to ClickThrough, and a video's embed allowlist must include the L
   manifests get the structural checks only.
 - **Runtime tests:** the runtime runs in a separate VM context against mock SCORM 1.2 and 2004
   APIs and a mock LRS.
+
+## Phase 8: Billing & enterprise
+
+### D48. Plans are code; gates answer 402
+
+The four plans (Starter, Core, Pro, Enterprise) live in `packages/shared/src/plans.ts`, so the
+API, the web app and the pricing page read the same limits and feature flags. `effectivePlan`
+decides what a workspace gets: an expired trial or a canceled subscription falls back to
+Starter, and `past_due` keeps the paid plan while Stripe retries the card.
+
+- **Features** (`assertFeature`) fail with **402 `plan_required`**. `details.plan` names the
+  cheapest plan that has the feature, so the UI can link to the upgrade.
+- **Hard limits** (videos, seats) fail with **402 `limit_reached`** and report `max` and `used`.
+  Seats count active members plus pending invitations.
+- **Soft limit:** viewer sessions never stop playback. Sessions over the plan's allowance are
+  billed as metered usage.
+- **Downgrades never break published work.** Published videos keep playing. Branching is
+  checked when you publish, not when a video is played. Audit history beyond 7 days is hidden,
+  not deleted. Anyone can clear an IP allowlist, on any plan.
+- **New workspaces** trial Pro for 14 days with no card. Emails go out 3 days before the trial
+  ends and when it ends (sent once each, tracked on the subscription).
+
+### D49. SSO and SCIM only vouch for verified domains
+
+A workspace's identity provider is controlled by that workspace's admins. If it could sign in
+any email address, an admin could take over accounts that belong to other people. So SSO sign-in,
+just-in-time provisioning and SCIM all accept only addresses in a domain the workspace has proved
+it owns with a DNS TXT record (`_clickthrough.<domain>`). A domain can be verified by one
+workspace only.
+
+Within a verified domain the IdP is authoritative. Its sign-in links to the existing account
+with that email, so people who joined by password can move to SSO without losing their history.
+A person deactivated in ClickThrough, or whose membership SCIM deactivated, cannot sign in through
+SSO. New people get the connection's default role, which is never owner.
+
+### D50. SSO protocols: maintained libraries, server-side state
+
+- **OIDC** uses `openid-client`: discovery, authorization code with PKCE, `state` and `nonce`,
+  and ID-token validation. Every request to the IdP goes through the SSRF-guarded fetch
+  (the one used for URL imports, D16), and the issuer is checked by discovery when the connection is saved. State lives in a
+  short-lived httpOnly cookie scoped to `/v1/auth/sso`.
+- **SAML** uses `@node-saml/node-saml`. Assertions must be signed. Unsolicited responses are
+  refused: `InResponseTo` must match a request this API issued. Request IDs and assertion IDs
+  live in Redis, so any API instance can finish a login, and a replayed response fails because
+  its request ID is consumed on first use.
+- **Client secrets** are envelope-encrypted with `MASTER_KEY` and never returned by the API.
+- **Operator-trusted IdPs:** an operator whose IdP runs on a private network adds it to
+  `SSRF_ALLOWED_HOSTS`. The variable is read from the environment only, never from user input.
+- **Failures** in the browser flow redirect to `/login?error=<code>`. The page shows a fixed
+  message for each code and never echoes free text from the URL.
+
+### D51. SSO enforcement with a break-glass path
+
+When enforcement is on, password sign-up and sign-in, and Google/Microsoft sign-in, are refused
+for emails in the workspace's verified domains (403 `sso_required`, with the SSO start URL). The
+password is checked first, so the refusal does not reveal which emails have accounts.
+
+- **Break-glass:** workspace owners are exempt, so a broken IdP cannot lock everyone out.
+- **No blind lockouts:** the admin who turns enforcement on must have signed in with that
+  connection at least once.
+- **Downgrades:** SSO is an Enterprise feature. If the plan drops, discovery and SSO sign-in stop
+  and password sign-in works again. Nobody is locked out by a downgrade.
+- **Existing sessions** stay valid when enforcement is turned on. They expire normally.
+
+### D52. SCIM provisions memberships, not accounts
+
+ClickThrough accounts can belong to several workspaces, so a SCIM `User` maps to the person's
+membership in the workspace: the SCIM id is the membership id.
+
+- **Deprovisioning** (`PATCH active=false` or `DELETE`) deactivates the membership. The person
+  loses access at once, and their history and authored content stay.
+- **Owners** cannot be deactivated through SCIM.
+- **Profile changes** (names) only apply to people in the workspace's verified domains, because
+  profiles are shared across workspaces.
+- **Tokens** are random `ctscim_` bearer tokens stored as SHA-256, shown once, revocable.
+- **Scope:** Users only. Groups and Bulk are not implemented. The filters IdPs actually send
+  (`userName eq`, `externalId eq`, `emails eq`) are supported.
+
+### D53. Custom player domains serve player pages only
+
+A workspace can put its player on a subdomain such as `videos.example.com`. Ownership is proved
+with a TXT record, and the subdomain is CNAME'd to the web host. Apex domains are refused because
+they cannot carry a CNAME.
+
+- **Certificates:** in production, Caddy's on-demand TLS asks
+  `GET /v1/public/custom-domains/check?domain=` before issuing a certificate, so certificates
+  are issued only for verified, entitled domains (`deploy/Caddyfile`).
+- **What is served:** with `APP_HOSTS` set, the web proxy treats any other host as a custom
+  domain. It serves only `/v/:id`, `/embed/:id` and `embed.js` there, and only for that
+  workspace's videos (checked through the embed-policy endpoint). The dashboard, sign-in and
+  cookies never appear on a customer's domain.
+- **CORS:** a verified custom domain gets CORS on `/v1/public/*` only, without credentials.
+  The app origin keeps credentialed CORS.
+- **Share links** from the editor use the custom domain once it is live. Webhook and
+  integration payloads keep the app URL, which works for every video.
+
+### D54. IP allowlists
+
+Workspaces can restrict dashboard and API-key access to IPv4/IPv6 addresses and CIDR ranges.
+Matching uses Node's `BlockList`. Ranges wider than /8 (IPv4) or /16 (IPv6) are refused as
+likely mistakes.
+
+- **Lockout protection:** saving a list that does not include the admin's current address is
+  refused.
+- **Clearing** the list is allowed on any plan.
+- **Viewers** watching published videos are not affected: the allowlist protects the workspace,
+  not the audience.
+- **Client IP:** comes from Fastify's `trustProxy`. Deployments must strip client-supplied
+  `X-Forwarded-For` at the edge (Caddy does).
+
+### D55. Stripe is the source of truth; a labelled manual adapter for development
+
+- **With `STRIPE_SECRET_KEY`:** plan changes go through Checkout and the Customer Portal.
+  Webhooks are verified, deduplicated by event id, and handled by re-reading the subscription
+  from Stripe, so out-of-order delivery cannot leave stale state.
+- **Without a key, outside production:** the clearly labelled **manual** adapter applies plan
+  changes immediately, so the app and E2E tests work offline. In production with no key, billing
+  is off rather than free.
+- **Usage metering:** viewer sessions are reported hourly as Stripe meter events. Each event is
+  a delta since the last report, with an idempotent identifier, and the previous month is
+  settled on the 1st.
+- **Enterprise** is sales-led (no self-serve checkout).
+
+### D56. Nonce-based CSP for every page
+
+Until Phase 8, dashboard pages took a static CSP from `next.config.ts`. Its `script-src`
+included `'unsafe-inline'`, because Next.js emits inline bootstrap scripts. Now `proxy.ts`
+builds the policy for every page request:
+
+- **Nonce:** a fresh random nonce, with `script-src 'nonce-…' 'strict-dynamic'`. Next.js reads
+  the nonce from the request's CSP header and adds it to its own scripts. Scripts those load
+  (the YouTube, Vimeo and Wistia APIs) are allowed by `'strict-dynamic'`. There is no
+  `'unsafe-inline'` for scripts; development builds add `'unsafe-eval'` for hot reload.
+- **Framing:** `frame-ancestors 'none'` on every page except the player pages, which keep each
+  video's embed allowlist (D26).
+- **Cost:** pages render per request (`dynamic = 'force-dynamic'` in the root layout), because
+  a prerendered page cannot carry a per-request nonce. The dashboard is client-rendered and
+  per-user anyway, so little is lost.
+- **Styles** keep `'unsafe-inline'`. Overlay positioning and themes use inline styles, and
+  style injection is far less dangerous than script injection.
+
+A unit test checks the policy shape and that each request gets a new nonce. A production-build
+check confirmed that every emitted `<script>` carries the nonce and that pages hydrate with no
+CSP violations.

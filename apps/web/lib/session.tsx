@@ -40,8 +40,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const data = await api<Me>('/v1/auth/me');
       setCsrfToken(data.csrfToken);
+      // After SSO the API redirects to /app?workspace=<id>; otherwise use the last one.
+      const fromUrl = new URLSearchParams(window.location.search).get('workspace');
       const stored = storedWorkspaceId();
-      const ws = data.workspaces.find((w) => w.id === stored) ?? data.workspaces[0];
+      const ws =
+        data.workspaces.find((w) => w.id === fromUrl) ??
+        data.workspaces.find((w) => w.id === stored) ??
+        data.workspaces[0];
       if (ws) setWorkspaceId(ws.id);
       setWs(ws?.id ?? null);
       setMe(data);
@@ -55,6 +60,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  if (me && !workspaceId) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-xl font-semibold">No workspace access</h1>
+        <p className="max-w-sm text-sm text-slate-600">
+          Your account isn&apos;t an active member of any workspace. Ask a workspace admin to invite
+          you or restore your access.
+        </p>
+        <button
+          type="button"
+          className="text-sm underline"
+          onClick={() =>
+            void api('/v1/auth/logout', { method: 'POST' }).finally(() => router.replace('/login'))
+          }
+        >
+          Sign out
+        </button>
+      </main>
+    );
+  }
   if (!me || !workspaceId) {
     return (
       <div

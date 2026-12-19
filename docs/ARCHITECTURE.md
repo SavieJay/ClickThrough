@@ -170,3 +170,30 @@ domain change (publish, session, answer, identify, export) ──▶ emit(worksp
   code that goes into the zip.
 - The Zapier app lives in `packages/zapier-app` and is validated with the Zapier platform
   schema and tester.
+
+## Billing and enterprise
+
+```
+plans.ts (shared) ──▶ effectivePlan(ws) ──▶ assertFeature / assertLimit (402) in routes
+Stripe Checkout/Portal ──▶ webhook (verified, deduped) ──▶ re-read subscription ──▶ Subscription row
+worker "billing" job (hourly) ──▶ meter events (viewer sessions) + trial emails
+
+Browser ─▶ /v1/auth/sso/start/:id ─▶ IdP ─▶ OIDC callback / SAML ACS
+            (PKCE+state+nonce cookie)         (InResponseTo + assertion IDs in Redis)
+         ─▶ provisionSsoUser: email domain ∈ verified domains? ─▶ user + membership ─▶ session
+
+IdP SCIM client ─▶ /scim/v2 (ctscim_ bearer, hashed) ─▶ memberships (active, scimExternalId)
+
+videos.customer.com ─▶ Caddy (on-demand TLS, asks /v1/public/custom-domains/check)
+                    ─▶ web proxy: only /v/:id and /embed/:id of that workspace
+```
+
+- **Code:** billing (`services/billing.ts`), SSO (`services/sso.ts`, `routes/sso.ts`), SCIM
+  (`routes/scim.ts`), domains (`routes/domains.ts`, `lib/dns-verify.ts`) and security settings
+  (`routes/security.ts`, `services/custom-domains.ts`).
+- **Membership** gains `active`, `provisionedBy` (`invite`/`sso`/`scim`) and `scimExternalId`.
+  `requireWorkspace` refuses inactive memberships and enforces the workspace IP allowlist.
+- **CORS** is decided per request: the app origin gets credentialed CORS; a verified custom
+  domain gets uncredentialed CORS on `/v1/public/*` only.
+- **Settings UI:** `/app/settings/billing` (plans, trial, usage) and `/app/settings/security`
+  (domains, SSO, SCIM, IP allowlist, custom domain).

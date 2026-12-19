@@ -40,7 +40,16 @@ describe('proxy', () => {
     );
     const dash = await proxy(req('/app/videos', 'app.example.test'));
     expect(dash.status).toBe(200);
-    expect(dash.headers.get('content-security-policy')).toBeNull(); // set by next.config
+    const csp = dash.headers.get('content-security-policy')!;
+    expect(csp).toContain("frame-ancestors 'none'");
+    // Strict scripts: a fresh nonce per request, no 'unsafe-inline'.
+    const script = /script-src ([^;]+)/.exec(csp)![1]!;
+    expect(script).toMatch(/^'nonce-[A-Za-z0-9+/=]{24}' 'strict-dynamic'/);
+    expect(script).not.toContain('unsafe-inline');
+    const again = (await proxy(req('/app/videos', 'app.example.test'))).headers.get(
+      'content-security-policy',
+    )!;
+    expect(again).not.toBe(csp);
   });
 
   it('serves only the owning workspace’s player pages on a custom domain', async () => {

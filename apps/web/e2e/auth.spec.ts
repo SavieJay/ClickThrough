@@ -32,7 +32,7 @@ test('login page is accessible and rejects bad credentials', async ({ page }) =>
   expect(a11y.violations).toEqual([]);
   await page.getByLabel('Email').fill('nobody@example.com');
   await page.getByLabel('Password').fill('wrong-password-123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Invalid' })).toHaveText(
     'Invalid email or password',
   );

@@ -30,6 +30,12 @@ Errors: `{ "error": { "code": "forbidden", "message": "...", "details": ... } }`
 | GET    | `/v1/auth/oauth/providers`          | Enabled providers (`google`, `microsoft`)   |
 | GET    | `/v1/auth/oauth/:provider`          | Redirects to the provider (PKCE)            |
 | GET    | `/v1/auth/oauth/:provider/callback` | Signs in and redirects to the dashboard     |
+| GET    | `/v1/auth/sso/discover?email=…`     | SSO connection for a verified email domain  |
+| GET    | `/v1/auth/sso/start/:connectionId`  | Redirects to the identity provider          |
+
+Password and social sign-in answer **403 `sso_required`** (with `details.startUrl`) for
+addresses in a domain whose workspace enforces SSO. Workspace owners are exempt. See
+[Single sign-on](#single-sign-on).
 
 ## Workspace & team
 
@@ -410,3 +416,97 @@ the player's `ready`, `answer` and `complete` messages and reports to the LMS:
 | cmi5       | Fetch-URL token, `LMS.LaunchData`; `initialized`, `completed`, `passed`/`failed` (moveOn), `terminated`; no completion in Browse/Review; returns to `returnURL` |
 
 If the video has an embed allowlist, add the LMS domain to it.
+
+## Plans and billing
+
+Plan limits and features are defined in `packages/shared/src/plans.ts`. A missing feature
+answers **402 `plan_required`** (`details: { feature, plan }`, where `plan` is the cheapest plan
+that has it). A full limit answers **402 `limit_reached`** (`details: { limit, max, used }`).
+
+| Method | Path                         | Permission       | Notes                                                                                                                         |
+| ------ | ---------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/billing`                | `workspace:read` | Effective plan, subscription (trial days left, status), usage this month, plan catalogue, provider (`stripe`/`manual`/`none`) |
+| POST   | `/v1/billing/checkout`       | `billing:manage` | `{ planId: starter\|core\|pro }` → `{ url }` (Stripe Checkout) or `{ url, applied: true }` (manual adapter)                   |
+| POST   | `/v1/billing/portal`         | `billing:manage` | `{ url }` of the Stripe Customer Portal                                                                                       |
+| POST   | `/v1/billing/stripe/webhook` | Stripe signature | `checkout.session.completed`, `customer.subscription.*`, `invoice.payment_failed`                                             |
+
+Only owners hold `billing:manage`. Enterprise is not self-serve.
+
+## Verified domains
+
+Proves the workspace owns an email domain. Single sign-on and SCIM only accept addresses in
+verified domains. All routes need `workspace:update`. Adding a domain needs the Enterprise plan.
+
+| Method | Path                     | Notes                                                                                   |
+| ------ | ------------------------ | --------------------------------------------------------------------------------------- |
+| GET    | `/v1/domains`            | `{ domains: [{ id, domain, verified, record: { type, name, value } }] }`                |
+| POST   | `/v1/domains`            | `{ domain }`. Add a TXT record `_clickthrough.<domain>` = `clickthrough-verify=<token>` |
+| POST   | `/v1/domains/:id/verify` | Checks DNS; 400 if the record is missing, 409 if another workspace verified it          |
+| DELETE | `/v1/domains/:id`        |                                                                                         |
+
+## Single sign-on
+
+OIDC (authorization code + PKCE) or SAML 2.0 (HTTP-Redirect request, HTTP-POST response,
+signed assertions). Configuration needs `workspace:update` and the Enterprise plan.
+
+| Method | Path                                       | Notes                                                                                                                          |
+| ------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/v1/sso`                                  | `{ connection, serviceProvider }`. The client secret is never returned (`hasClientSecret`)                                     |
+| PUT    | `/v1/sso`                                  | `{ type, enabled, enforce, defaultRole, oidc?: { issuer, clientId, clientSecret? }, saml?: { entryPoint, idpIssuer?, cert } }` |
+| DELETE | `/v1/sso`                                  |                                                                                                                                |
+| GET    | `/v1/auth/sso/oidc/callback`               | OIDC redirect URI                                                                                                              |
+| GET    | `/v1/auth/sso/saml/:connectionId/metadata` | SP metadata (entity ID, ACS URL)                                                                                               |
+| POST   | `/v1/auth/sso/saml/:connectionId/acs`      | Assertion consumer service                                                                                                     |
+
+Rules for `PUT /v1/sso`:
+
+- `enabled` needs at least one verified domain.
+- The OIDC issuer is checked through discovery when you save.
+- `enforce` can be turned on only by someone who has signed in with this connection.
+
+A successful sign-in creates the person and their membership if needed (`defaultRole`, never
+owner), then redirects to `/app?workspace=<id>`. A failure redirects to
+`/login?error=sso_failed|sso_domain|sso_inactive|sso_config`.
+
+## SCIM 2.0
+
+Base URL `/scim/v2` (outside `/v1`). Authenticate with `Authorization: Bearer ctscim_…`. Errors
+use the SCIM error schema. The workspace must be on Enterprise. Provisioned emails must be in a
+verified domain.
+
+| Method | Path                                                           | Notes                                                                                   |
+| ------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| GET    | `/scim/v2/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Discovery                                                                               |
+| GET    | `/scim/v2/Users?filter=userName eq "…"&startIndex&count`       | Filters: `userName eq`, `externalId eq`, `emails eq`                                    |
+| POST   | `/scim/v2/Users`                                               | `{ userName, name?, displayName?, externalId?, active? }`; 409 `uniqueness` if a member |
+| GET    | `/scim/v2/Users/:id`                                           | `id` is the membership id                                                               |
+| PUT    | `/scim/v2/Users/:id`                                           | Replace; `userName` is immutable                                                        |
+| PATCH  | `/scim/v2/Users/:id`                                           | PatchOp: `active`, `displayName`, `name.*`, `externalId` (with or without `path`)       |
+| DELETE | `/scim/v2/Users/:id`                                           | Deactivates the membership (history is kept)                                            |
+
+Workspace owners cannot be deactivated through SCIM.
+
+Manage tokens with `workspace:update`:
+
+| Method | Path                  | Notes                                      |
+| ------ | --------------------- | ------------------------------------------ |
+| GET    | `/v1/scim/tokens`     | `{ baseUrl, tokens }`                      |
+| POST   | `/v1/scim/tokens`     | `{ name }` → includes `token` (shown once) |
+| DELETE | `/v1/scim/tokens/:id` | Revokes                                    |
+
+## Security settings
+
+All routes need `workspace:update`.
+
+| Method | Path                                      | Notes                                                                                                                          |
+| ------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/v1/security/ip-allowlist`               | `{ entries, yourIp }`                                                                                                          |
+| PUT    | `/v1/security/ip-allowlist`               | `{ entries: ["203.0.113.0/24", "2001:db8::/32"] }`. Must include `yourIp`; empty clears (any plan); non-empty needs Enterprise |
+| GET    | `/v1/security/custom-domain`              | `{ customDomain: { domain, verified, records: [CNAME, TXT] } \| null }`                                                        |
+| PUT    | `/v1/security/custom-domain`              | `{ domain }`: a subdomain such as `videos.example.com` (Enterprise)                                                            |
+| POST   | `/v1/security/custom-domain/verify`       | Checks the TXT record                                                                                                          |
+| DELETE | `/v1/security/custom-domain`              |                                                                                                                                |
+| GET    | `/v1/public/custom-domains/check?domain=` | 200 for a live custom domain, else 404. Used as Caddy's on-demand TLS `ask` endpoint                                           |
+
+With an IP allowlist, requests from other addresses get **403** on every workspace route,
+including API keys. Public playback is not restricted.

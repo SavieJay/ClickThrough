@@ -1,11 +1,7 @@
 import type { NextConfig } from 'next';
-import { buildCsp } from './lib/csp';
 
-const apiOrigin = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
-const dev = process.env.NODE_ENV !== 'production';
-
-// Strict CSP for the dashboard; player pages (/v/*, /embed/*) get theirs from proxy.ts,
-// which applies each video's allowed embed domains. See docs/DECISIONS.md.
+// Content-Security-Policy is set per request in proxy.ts (nonce-based; player pages also get
+// each video's allowed embed domains). See docs/DECISIONS.md D26 and D56.
 const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@clickthrough/shared', '@clickthrough/player'],
@@ -20,7 +16,6 @@ const config: NextConfig = {
         source: '/((?!v/|embed/|embed\\.js).*)',
         headers: [
           ...common,
-          { key: 'Content-Security-Policy', value: buildCsp("'none'", { apiOrigin, dev }) },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
         ],

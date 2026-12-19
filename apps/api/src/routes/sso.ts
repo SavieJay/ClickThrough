@@ -42,7 +42,6 @@ function failRedirect(req: FastifyRequest, reply: FastifyReply, err: unknown) {
   req.log.warn({ err }, 'sso sign-in failed');
   const url = new URL('/login', env().WEB_ORIGIN);
   url.searchParams.set('error', code);
-  if (err instanceof SsoError) url.searchParams.set('message', err.message);
   return reply.redirect(url.toString());
 }
 

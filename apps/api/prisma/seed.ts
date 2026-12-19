@@ -41,13 +41,8 @@ async function main() {
       name: 'Demo Workspace',
       slug: 'demo',
       memberships: { create: { userId: user.id, role: 'owner' } },
-      subscription: {
-        create: {
-          planId: 'pro',
-          status: 'trialing',
-          trialEndsAt: new Date(Date.now() + 14 * 86_400_000),
-        },
-      },
+      // The demo runs on Enterprise so every feature (SSO, custom domain…) can be tried.
+      subscription: { create: { planId: 'enterprise', status: 'active' } },
     },
   });
   const workspaceId = ws.id;

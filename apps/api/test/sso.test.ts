@@ -226,7 +226,7 @@ describe('OIDC', () => {
 
     // A new person in the verified domain gets an account and a membership.
     const ok = await oidcLogin(connId, 'idp-sub-1', 'new.person@acme.test');
-    expect(ok.location.searchParams.get('message') ?? '').toBe('');
+    expect(ok.location.searchParams.get('error')).toBeNull();
     expect(ok.location.pathname).toBe('/app');
     expect(String(ok.cookies)).toContain('ct_session=');
     const user = await prisma().user.findUniqueOrThrow({

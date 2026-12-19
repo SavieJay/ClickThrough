@@ -4,10 +4,12 @@ Interactive video for teams. Import or upload a video, layer questions, buttons,
 and branching paths on a timeline, publish it by link or embed, and see a per-viewer report of what
 each person watched, answered and clicked. Connect it to other tools through a scoped REST API
 (OpenAPI at `/v1/openapi.json`), signed webhooks, Zapier and HubSpot, or ship videos to an LMS as
-SCORM 1.2, SCORM 2004, xAPI or cmi5 packages.
+SCORM 1.2, SCORM 2004, xAPI or cmi5 packages. Plans are billed through Stripe with a 14-day
+trial. Enterprise workspaces get SAML/OIDC single sign-on, SCIM provisioning, a custom player
+domain and IP allowlists.
 
-> **Status:** under active development, phase by phase. See [docs/PLAN.md](docs/PLAN.md) and the
-> final report in [docs/STATUS.md](docs/STATUS.md).
+> **Status:** all eight build phases are complete. See the final report in
+> [docs/STATUS.md](docs/STATUS.md) and the plan in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 
@@ -31,7 +33,12 @@ transcript. For results written by Claude and for translation, set `ANTHROPIC_AP
 **Reports** a moment after they happen. The demo workspace is seeded with 140 synthetic
 sessions so the dashboards have data.
 
-To run everything in containers instead: `docker compose --profile app up --build`.
+The demo workspace is on the Enterprise plan, so every feature can be tried. Without
+`STRIPE_SECRET_KEY`, plan changes on **Settings → Plan & billing** apply at once (a labelled
+development adapter). With Stripe keys and prices set, they go through Stripe Checkout.
+
+To run everything in containers instead: `docker compose --profile app up --build`. For a
+production edge with custom player domains, see [deploy/Caddyfile](deploy/Caddyfile).
 
 ## Repository layout
 
@@ -42,7 +49,8 @@ To run everything in containers instead: `docker compose --profile app up --buil
 | `packages/shared`     | zod schemas, RBAC, plans, rules engine and other shared logic |
 | `packages/player`     | Framework-agnostic embeddable player SDK                      |
 | `packages/zapier-app` | Zapier app (REST-hook triggers); deploy with the Zapier CLI   |
-| `docs/`               | Architecture, decisions, API reference, player SDK            |
+| `docs/`               | Architecture, decisions, API reference, player SDK, status    |
+| `deploy/`             | Example production edge config (Caddy, on-demand TLS)         |
 
 ## Scripts
 
@@ -64,4 +72,5 @@ between tests. **Never point it at a database you care about.**
 - [Decisions](docs/DECISIONS.md)
 - [API reference](docs/API.md)
 - [Player SDK](docs/PLAYER_SDK.md)
+- [Status report](docs/STATUS.md)
 - [Contributing](CONTRIBUTING.md)

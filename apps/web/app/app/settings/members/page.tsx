@@ -8,10 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormError } from '@/components/auth/field';
+import { Badge } from '@/components/ui/badge';
 
 interface Member {
   id: string;
   role: Role;
+  active: boolean;
+  provisionedBy: 'invite' | 'sso' | 'scim';
   user: { id: string; email: string; name: string | null };
 }
 interface Invitation {
@@ -67,6 +70,11 @@ export default function MembersPage() {
               <td className="py-2">
                 {m.user.name ?? m.user.email}
                 <div className="text-xs text-muted-foreground">{m.user.email}</div>
+                <div className="mt-1 flex gap-1">
+                  {!m.active && <Badge tone="danger">Deactivated</Badge>}
+                  {m.provisionedBy === 'sso' && <Badge tone="info">Joined with SSO</Badge>}
+                  {m.provisionedBy === 'scim' && <Badge tone="info">Provisioned by SCIM</Badge>}
+                </div>
               </td>
               <td className="py-2">
                 {can(workspace.role, 'member:update') && m.user.id !== me.user.id ? (
