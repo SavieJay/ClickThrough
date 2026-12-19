@@ -15,6 +15,7 @@ import { auditActor, requireWorkspace } from '../plugins/auth';
 import { audit } from '../services/audit';
 import { newSecret, replay, sealSecret, sendTest } from '../services/webhooks';
 import { SAMPLE_EVENTS } from '../services/event-samples';
+import { assertFeature } from '../services/billing';
 
 export const webhookDTO = (w: Webhook) => ({
   id: w.id,
@@ -58,6 +59,7 @@ const webhookRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/webhooks', manage, async (req, reply) => {
     const input = parse(createWebhookSchema, req.body);
+    await assertFeature(req.ctx.workspaceId, 'integrations');
     await validateUrl(input.url); // SSRF: public hosts only
     const secret = newSecret();
     const hook = await req.ctx.db.webhook.create({

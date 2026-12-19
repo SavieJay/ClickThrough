@@ -7,6 +7,7 @@ import { conflict, unauthorized } from '../lib/errors';
 import { createSession, destroySession, requireUser } from '../plugins/auth';
 import { createWorkspace } from '../services/workspaces';
 import { audit } from '../services/audit';
+import { assertNotSsoEnforced } from '../services/sso';
 
 // A fixed hash so that login timing doesn't reveal whether an email exists.
 const DUMMY_HASH =
@@ -21,6 +22,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
     if (await db.user.findUnique({ where: { email: input.email } })) {
       throw conflict('An account with this email already exists');
     }
+    await assertNotSsoEnforced(input.email);
     const passwordHash = await hashPassword(input.password);
     const { user, workspace } = await db.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -52,6 +54,8 @@ const authRoutes: FastifyPluginAsync = async (app) => {
     if (!user || !user.passwordHash || !ok || !user.active) {
       throw unauthorized('Invalid email or password');
     }
+    // Checked only after the password, so this does not reveal which emails have accounts.
+    await assertNotSsoEnforced(user.email, user.id);
     const { csrfToken } = await createSession(reply, req, user.id);
     await audit({ actorId: user.id, ip: req.ip }, 'auth.login');
     return { user: { id: user.id, email: user.email, name: user.name }, csrfToken };
@@ -66,7 +70,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
     if (req.principal?.kind !== 'user') throw unauthorized();
     const { user, session } = req.principal;
     const memberships = await prisma().membership.findMany({
-      where: { userId: user.id },
+      where: { userId: user.id, active: true },
       include: { workspace: { select: { id: true, name: true, slug: true, logoUrl: true } } },
       orderBy: { createdAt: 'asc' },
     });

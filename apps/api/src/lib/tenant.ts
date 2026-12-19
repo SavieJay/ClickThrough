@@ -7,6 +7,9 @@ import { Prisma, type PrismaClient } from '@prisma/client';
  */
 export const TENANT_MODELS = new Set<string>([
   'Invitation',
+  'VerifiedDomain',
+  'SsoConnection',
+  'ScimToken',
   'ApiKey',
   'Folder',
   'Tag',

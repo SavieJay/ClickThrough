@@ -18,6 +18,7 @@ import { parse } from '../lib/validate';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { emit } from '../services/webhooks';
 import { videoRef } from '../services/event-payloads';
+import { shareOrigin } from '../services/custom-domains';
 import { auditActor, requireWorkspace } from '../plugins/auth';
 import type { TenantDb } from '../lib/tenant';
 import { audit } from '../services/audit';
@@ -28,6 +29,7 @@ import { branchIssues, loadEditorDoc, newId, remapDoc, saveEditorDoc } from '../
 export { viewerLinkToken, verifyViewerLinkToken } from '../lib/tokens';
 import { viewerLinkToken } from '../lib/tokens';
 import { buildManifest } from '../services/playback';
+import { assertFeature } from '../services/billing';
 
 async function copyContent(
   db: TenantDb,
@@ -85,10 +87,11 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
       if (!v) throw notFound('Video');
       if (v.status !== 'ready')
         throw conflict('The video must finish processing before it can be published');
-      const issues = branchIssues(await loadEditorDoc(req.ctx.db, v.id)).filter(
-        (i) => i.level === 'error',
-      );
+      const doc = await loadEditorDoc(req.ctx.db, v.id);
+      const issues = branchIssues(doc).filter((i) => i.level === 'error');
       if (issues.length) throw badRequest('Fix the branching errors before publishing', issues);
+      if (doc.scenes.length > 1 || doc.edges.length)
+        await assertFeature(req.ctx.workspaceId, 'branching');
       const updated = await req.ctx.db.video.update({
         where: { id: v.id },
         data: { published: true, publishedAt: v.publishedAt ?? new Date() },
@@ -96,7 +99,10 @@ const editorRoutes: FastifyPluginAsync = async (app) => {
       });
       await audit(auditActor(req), 'video.publish', { type: 'video', id: v.id });
       await emit(req.ctx.workspaceId, 'video.published', { video: videoRef(updated) }, req.log);
-      return { ...toVideoDTO(updated), shareUrl: `${env().WEB_ORIGIN}/v/${v.publicId}` };
+      return {
+        ...toVideoDTO(updated),
+        shareUrl: `${await shareOrigin(req.ctx.workspaceId)}/v/${v.publicId}`,
+      };
     },
   );
 

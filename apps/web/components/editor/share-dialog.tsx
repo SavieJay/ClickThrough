@@ -78,7 +78,15 @@ export function ShareDialog({
   const [error, setError] = useState<string | null>(null);
   const [csvMsg, setCsvMsg] = useState<string | null>(null);
   const errorCount = useEditor((s) => s.branchIssues.filter((i) => i.level === 'error').length);
-  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const [customOrigin, setCustomOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    // Share links use the workspace's custom player domain once it is live.
+    api<{ shareOrigin?: string }>('/v1/workspace')
+      .then((ws) => setCustomOrigin(ws.shareOrigin?.startsWith('https://') ? ws.shareOrigin : null))
+      .catch(() => setCustomOrigin(null));
+  }, [open]);
+  const origin = customOrigin ?? (typeof window === 'undefined' ? '' : window.location.origin);
   const url = `${origin}/v/${video.publicId}`;
   const iframe = `<iframe src="${origin}/embed/${video.publicId}" width="640" height="360" style="border:0;aspect-ratio:16/9;width:100%;height:auto" allow="autoplay; fullscreen; microphone; camera" allowfullscreen title="${video.title.replace(/"/g, '&quot;')}"></iframe>`;
   const script = `<div data-clickthrough-id="${video.publicId}"></div>\n<script src="${origin}/embed.js" async></script>`;

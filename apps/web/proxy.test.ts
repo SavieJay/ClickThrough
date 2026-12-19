@@ -1,0 +1,61 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+async function load(appHosts: string) {
+  vi.resetModules();
+  process.env.APP_HOSTS = appHosts;
+  process.env.API_INTERNAL_URL = 'http://api.internal';
+  return (await import('./proxy')).proxy;
+}
+
+const req = (url: string, host: string) =>
+  new NextRequest(new URL(url, `https://${host}`), { headers: { host } });
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const id = /videos\/([^/]+)\/embed-policy/.exec(url)?.[1];
+      if (id === 'acmeVid1')
+        return Response.json({
+          frameAncestors: ['https://acme.test'],
+          customDomain: 'videos.acme.test',
+        });
+      return Response.json({ frameAncestors: null, customDomain: null });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.APP_HOSTS;
+});
+
+describe('proxy', () => {
+  it('applies each video’s frame-ancestors on the app host', async () => {
+    const proxy = await load('app.example.test');
+    const res = await proxy(req('/v/acmeVid1', 'app.example.test'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toMatch(
+      /frame-ancestors 'self' https:\/\/acme\.test/,
+    );
+    const dash = await proxy(req('/app/videos', 'app.example.test'));
+    expect(dash.status).toBe(200);
+    expect(dash.headers.get('content-security-policy')).toBeNull(); // set by next.config
+  });
+
+  it('serves only the owning workspace’s player pages on a custom domain', async () => {
+    const proxy = await load('app.example.test');
+    expect((await proxy(req('/v/acmeVid1', 'videos.acme.test'))).status).toBe(200);
+    expect((await proxy(req('/embed/acmeVid1', 'videos.acme.test'))).status).toBe(200);
+    expect((await proxy(req('/embed.js', 'videos.acme.test'))).status).toBe(200);
+    expect((await proxy(req('/v/otherVid', 'videos.acme.test'))).status).toBe(404);
+    expect((await proxy(req('/login', 'videos.acme.test'))).status).toBe(404);
+    expect((await proxy(req('/app', 'videos.acme.test'))).status).toBe(404);
+    expect((await proxy(req('/v/acmeVid1', 'evil.test'))).status).toBe(404);
+  });
+
+  it('treats every host as the app when APP_HOSTS is unset (local dev)', async () => {
+    const proxy = await load('');
+    expect((await proxy(req('/login', 'anything.test'))).status).toBe(200);
+  });
+});

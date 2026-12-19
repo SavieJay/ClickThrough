@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { auditActor, requireWorkspace } from '../plugins/auth';
 import { audit } from '../services/audit';
 import { buildLmsPackage } from '../services/lms/package';
+import { assertFeature } from '../services/billing';
 
 const slug = (s: string) =>
   s
@@ -22,6 +23,7 @@ const lmsRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: requireWorkspace('video:read') },
     async (req, reply) => {
       const q = parse(lmsExportSchema, req.query);
+      await assertFeature(req.ctx.workspaceId, 'lms_export');
       const v = await req.ctx.db.video.findFirst({ where: { id: req.params.id } });
       if (!v) throw notFound('Video');
       if (!v.published) throw conflict('Publish the video before exporting it to an LMS');

@@ -64,6 +64,19 @@ export function isPublicAddress(address: string): boolean {
   return false;
 }
 
+/**
+ * SSRF_ALLOWED_HOSTS: comma-separated `host` or `host:port` entries the operator trusts even
+ * on private addresses or other ports. Empty by default; never set from user input.
+ */
+function operatorAllowed(hostname: string, port: number): boolean {
+  const list = (process.env.SSRF_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+  const host = hostname.toLowerCase();
+  return list.includes(host) || list.includes(`${host}:${port}`);
+}
+
 export class SsrfError extends HttpError {
   constructor(message: string) {
     super(400, 'url_not_allowed', message);
@@ -90,6 +103,16 @@ export async function validateUrl(
     throw new SsrfError('Only http and https URLs are allowed');
   if (url.username || url.password) throw new SsrfError('URLs with credentials are not allowed');
   const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
+  if (operatorAllowed(url.hostname, port)) {
+    // The operator trusts this host (e.g. an identity provider on the internal network).
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const a = isIP(host)
+      ? { address: host, family: isIP(host) as 4 | 6 }
+      : await lookup(host).catch(() => {
+          throw new SsrfError('Host did not resolve');
+        });
+    return { url, address: a.address, family: a.family as 4 | 6 };
+  }
   if (!opts.allowAnyPort && port !== 80 && port !== 443)
     throw new SsrfError('Only ports 80 and 443 are allowed');
   const host = url.hostname.replace(/^\[|\]$/g, '');

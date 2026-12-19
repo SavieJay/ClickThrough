@@ -7,6 +7,7 @@ import { auditActor, requireWorkspace } from '../plugins/auth';
 import { audit } from '../services/audit';
 import { newSecret, sealSecret, type EventEnvelope } from '../services/webhooks';
 import { SAMPLE_EVENTS } from '../services/event-samples';
+import { assertFeature } from '../services/billing';
 
 /**
  * Zapier REST hooks (https://platform.zapier.com/build/hook-trigger). The Zapier app
@@ -23,6 +24,7 @@ const zapierRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/zapier/hooks', manage, async (req, reply) => {
     const input = parse(zapierSubscribeSchema, req.body);
+    await assertFeature(req.ctx.workspaceId, 'integrations');
     await validateUrl(input.hookUrl);
     const hook = await req.ctx.db.webhook.create({
       data: {

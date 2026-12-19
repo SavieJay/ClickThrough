@@ -25,6 +25,7 @@ import { storage, videoKeys } from '../storage';
 import { adapterFor, type SourceMetadata } from '../sources';
 import { audit } from '../services/audit';
 import { toVideoDTO } from '../services/videos';
+import { assertLimit } from '../services/billing';
 
 const MIN_PART = 10 * 1024 * 1024;
 const MAX_PARTS = 10_000;
@@ -180,6 +181,7 @@ const videoRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: requireWorkspace('video:write') },
     async (req, reply) => {
       const input = parse(createUploadSchema, req.body);
+      await assertLimit(req.ctx.workspaceId, 'videos');
       if (input.size > env().MAX_UPLOAD_BYTES) {
         throw new HttpError(
           413,
@@ -330,6 +332,7 @@ const videoRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: requireWorkspace('video:write') },
     async (req, reply) => {
       const input = parse(importVideoSchema, req.body);
+      await assertLimit(req.ctx.workspaceId, 'videos');
       const parsed = parseVideoUrl(input.url);
       if (!parsed) throw badRequest('Unsupported or invalid video URL');
       if (input.folderId) await assertFolder(req.ctx.db, input.folderId);

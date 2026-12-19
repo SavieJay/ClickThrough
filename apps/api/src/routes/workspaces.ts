@@ -25,6 +25,9 @@ import {
 import { createWorkspace } from '../services/workspaces';
 import { audit } from '../services/audit';
 import type { Mailer } from '../services/mailer';
+import { assertLimit } from '../services/billing';
+import { shareOrigin } from '../services/custom-domains';
+import { hasFeature } from '../services/entitlements';
 
 const INVITE_TTL_DAYS = 7;
 
@@ -52,7 +55,8 @@ const workspaceRoutes =
         where: { id: req.ctx.workspaceId },
         include: { subscription: { include: { plan: true } } },
       });
-      return { ...ws, role: req.ctx.role };
+      const { customDomainToken: _token, ...rest } = ws;
+      return { ...rest, role: req.ctx.role, shareOrigin: await shareOrigin(ws.id) };
     });
 
     app.patch('/workspace', { preHandler: requireWorkspace('workspace:update') }, async (req) => {
@@ -80,7 +84,14 @@ const workspaceRoutes =
         include: { user: { select: { id: true, email: true, name: true, avatarUrl: true } } },
         orderBy: { createdAt: 'asc' },
       });
-      return members.map((m) => ({ id: m.id, role: m.role, createdAt: m.createdAt, user: m.user }));
+      return members.map((m) => ({
+        id: m.id,
+        role: m.role,
+        active: m.active,
+        provisionedBy: m.provisionedBy,
+        createdAt: m.createdAt,
+        user: m.user,
+      }));
     });
 
     app.patch<{ Params: { id: string } }>(
@@ -147,6 +158,10 @@ const workspaceRoutes =
           where: { user: { email } },
         });
         if (existingMember) throw conflict('That person is already a member');
+        const pending = await req.ctx.db.invitation.findFirst({
+          where: { email, acceptedAt: null, expiresAt: { gt: new Date() } },
+        });
+        if (!pending) await assertLimit(req.ctx.workspaceId, 'seats');
         const token = randomToken(32);
         const invitation = await req.ctx.db.invitation.create({
           data: {
@@ -325,8 +340,14 @@ const workspaceRoutes =
         paginationSchema.extend({ action: z.string().max(100).optional() }),
         req.query,
       );
+      // Everything is always recorded; plans without the audit_log feature see the last week.
+      const full = await hasFeature(req.ctx.workspaceId, 'audit_log');
+      const since = full ? undefined : new Date(Date.now() - 7 * 86_400_000);
       const rows = await req.ctx.db.auditLog.findMany({
-        where: q.action ? { action: q.action } : {},
+        where: {
+          ...(q.action ? { action: q.action } : {}),
+          ...(since ? { createdAt: { gte: since } } : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: q.limit + 1,
         ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
@@ -334,7 +355,11 @@ const workspaceRoutes =
       });
       const hasMore = rows.length > q.limit;
       const data = hasMore ? rows.slice(0, q.limit) : rows;
-      return { data, nextCursor: hasMore ? data[data.length - 1]!.id : null };
+      return {
+        data,
+        nextCursor: hasMore ? data[data.length - 1]!.id : null,
+        historyDays: full ? null : 7,
+      };
     });
   };
 

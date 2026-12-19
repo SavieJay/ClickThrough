@@ -86,6 +86,15 @@ export const envSchema = z.object({
   // Billing
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** Recurring monthly Price ids for each self-serve plan. */
+  STRIPE_PRICE_STARTER: z.string().optional(),
+  STRIPE_PRICE_CORE: z.string().optional(),
+  STRIPE_PRICE_PRO: z.string().optional(),
+  /** Optional metered Price for viewer sessions over the plan allowance (Stripe Billing Meter). */
+  STRIPE_PRICE_OVERAGE: z.string().optional(),
+  STRIPE_METER_EVENT_NAME: z.string().default('clickthrough_viewer_sessions'),
+  /** Stripe API base URL (overridable for tests against a stub). */
+  STRIPE_API_BASE: z.string().url().default('https://api.stripe.com'),
 
   /** queue: events are stored by the worker (production); inline: stored in the request. */
   EVENT_INGEST: z.enum(['queue', 'inline']).default('queue'),

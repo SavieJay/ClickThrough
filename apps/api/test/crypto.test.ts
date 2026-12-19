@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decryptSecret, encryptSecret, hashPassword, verifyPassword } from '../src/lib/crypto';
-import { ipAllowed } from '../src/lib/ip';
+import { ipAllowed, parseIpEntry } from '../src/lib/ip';
 import { loadEnv } from '../src/lib/env';
 
 const KEY = Buffer.alloc(32, 1).toString('base64');
@@ -29,6 +29,26 @@ describe('crypto', () => {
     expect(ipAllowed('::ffff:10.1.2.3', ['10.0.0.0/8'])).toBe(true);
     expect(ipAllowed('11.1.2.3', ['10.0.0.0/8'])).toBe(false);
     expect(ipAllowed('192.168.1.5', ['192.168.1.5'])).toBe(true);
+    expect(ipAllowed('2001:db8::42', ['2001:db8::/32'])).toBe(true);
+    expect(ipAllowed('2001:db9::42', ['2001:db8::/32'])).toBe(false);
+    expect(ipAllowed('not-an-ip', ['10.0.0.0/8'])).toBe(false);
+    expect(ipAllowed('10.1.2.3', ['garbage'])).toBe(false);
+  });
+
+  it('validates allowlist entries', () => {
+    expect(parseIpEntry(' 10.0.0.0/8 ')).toBe('10.0.0.0/8');
+    expect(parseIpEntry('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(parseIpEntry('2001:db8::/48')).toBe('2001:db8::/48');
+    for (const bad of [
+      '0.0.0.0/0',
+      '10.0.0.0/7',
+      '::/0',
+      '1.2.3.4/33',
+      'example.com',
+      '1.2.3.4/8/1',
+      '1.2.3.4/x',
+    ])
+      expect(parseIpEntry(bad)).toBeNull();
   });
 
   it('validates the environment', () => {

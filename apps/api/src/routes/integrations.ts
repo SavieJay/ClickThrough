@@ -12,6 +12,7 @@ import {
   providerMeta,
   sealCredentials,
 } from '../services/integrations';
+import { assertFeature } from '../services/billing';
 
 const connectSchema = z.object({
   credentials: z.record(z.unknown()).optional(),
@@ -57,6 +58,7 @@ const integrationRoutes: FastifyPluginAsync = async (app) => {
   /** Connect, or update credentials / settings. Credentials are checked with the provider. */
   app.put<{ Params: { provider: string } }>('/integrations/:provider', manage, async (req) => {
     const adapter = adapterFor(req.params.provider);
+    await assertFeature(req.ctx.workspaceId, 'integrations');
     const input = parse(connectSchema, req.body);
     const existing = await req.ctx.db.integration.findFirst({ where: { provider: adapter.id } });
     const prev = (existing?.config ?? {}) as Record<string, unknown>;

@@ -68,18 +68,20 @@ model AuthSession {
 }
 
 model Workspace {
-  id            String   @id @default(cuid())
-  name          String
-  slug          String   @unique
-  logoUrl       String?
-  settings      Json     @default("{}")
+  id                     String    @id @default(cuid())
+  name                   String
+  slug                   String    @unique
+  logoUrl                String?
+  settings               Json      @default("{}")
   // privacy
-  retentionDays Int?
+  retentionDays          Int?
   // enterprise
-  ipAllowlist   String[] @default([])
-  customDomain  String?  @unique
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  ipAllowlist            String[]  @default([])
+  customDomain           String?   @unique
+  customDomainToken      String?
+  customDomainVerifiedAt DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   memberships  Membership[]
   invitations  Invitation[]
@@ -96,13 +98,19 @@ model Workspace {
 }
 
 model Membership {
-  id          String    @id @default(cuid())
-  workspaceId String
-  userId      String
-  role        Role      @default(editor)
-  createdAt   DateTime  @default(now())
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  role           Role      @default(editor)
+  /// false when deprovisioned by SCIM: the member keeps their history but cannot sign in here.
+  active         Boolean   @default(true)
+  /// Identity provider's id for this person (SCIM externalId).
+  scimExternalId String?
+  /// How the membership was created: invite (default), sso (just-in-time) or scim.
+  provisionedBy  String    @default("invite")
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId])
   @@index([userId])
@@ -169,6 +177,10 @@ model Subscription {
   stripeCustomerId     String?            @unique
   stripeSubscriptionId String?            @unique
   seats                Int                @default(1)
+  cancelAtPeriodEnd    Boolean            @default(false)
+  /// Set when the "trial ends soon" / "trial ended" emails went out, so each is sent once.
+  trialReminderSentAt  DateTime?
+  trialEndedSentAt     DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
   workspace            Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -667,4 +679,70 @@ model IdempotencyKey {
   expiresAt    DateTime
 
   @@index([expiresAt])
+}
+
+/// Usage already reported to Stripe's meter for a workspace, per metric and calendar month.
+model UsageReport {
+  id          String   @id @default(cuid())
+  workspaceId String
+  metric      String // viewer_sessions
+  period      String // YYYY-MM (UTC)
+  reported    Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([workspaceId, metric, period])
+}
+
+/// Stripe webhook events already processed (Stripe retries; handlers must run once).
+model StripeEvent {
+  id          String   @id // evt_…
+  type        String
+  processedAt DateTime @default(now())
+}
+
+/// An email domain a workspace has proved it owns (DNS TXT). SSO only accepts these domains.
+model VerifiedDomain {
+  id          String    @id @default(cuid())
+  workspaceId String
+  domain      String
+  token       String
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, domain])
+  @@index([domain])
+}
+
+/// One SSO connection per workspace: OIDC or SAML 2.0.
+model SsoConnection {
+  id                  String   @id @default(cuid())
+  workspaceId         String   @unique
+  type                String // oidc | saml
+  enabled             Boolean  @default(false)
+  /// Members with a verified-domain email must sign in with SSO.
+  enforce             Boolean  @default(false)
+  /// Role for people created just-in-time on first SSO sign-in.
+  defaultRole         Role     @default(viewer)
+  oidcIssuer          String?
+  oidcClientId        String?
+  oidcClientSecretEnc String?
+  samlEntryPoint      String?
+  samlIdpIssuer       String?
+  samlCert            String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+/// Bearer tokens for SCIM provisioning (stored as SHA-256).
+model ScimToken {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  prefix      String
+  tokenHash   String    @unique
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId])
 }

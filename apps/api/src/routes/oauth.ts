@@ -8,6 +8,7 @@ import { badRequest, notFound } from '../lib/errors';
 import { createSession } from '../plugins/auth';
 import { createWorkspace } from '../services/workspaces';
 import { audit } from '../services/audit';
+import { enforcedSsoFor } from '../services/sso';
 
 interface OAuthProvider {
   id: 'google' | 'microsoft';
@@ -126,6 +127,10 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       const info = userInfoSchema.parse(await infoRes.json());
       if (info.email_verified === false) throw badRequest('Email address is not verified');
 
+      const known = await prisma().user.findUnique({ where: { email: info.email.toLowerCase() } });
+      if (await enforcedSsoFor(info.email, known?.id)) {
+        return reply.redirect(`${env().WEB_ORIGIN}/login?error=sso_required`);
+      }
       const user = await linkOAuthUser(p.id, info);
       await createSession(reply, req, user.id);
       await audit({ actorId: user.id, ip: req.ip }, 'auth.login', null, { provider: p.id });

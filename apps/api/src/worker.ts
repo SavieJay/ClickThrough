@@ -12,6 +12,7 @@ import { enqueueDueExports, runSchedule } from './services/exports';
 import { applyRetention } from './services/privacy';
 import { ConsoleMailer } from './services/mailer';
 import { deliver, requeueOverdueDeliveries } from './services/webhooks';
+import { reportUsage, sendTrialEmails } from './services/billing';
 import { processIntegrationJob, type IntegrationJob } from './services/integrations';
 import { purgeIdempotencyKeys } from './plugins/idempotency';
 
@@ -42,17 +43,20 @@ export const processors: Partial<Record<string, Processor>> = {
         return runSchedule((job.data as { scheduleId: string }).scheduleId, mailer);
       case 'retention':
         return Promise.all([applyRetention(), purgeIdempotencyKeys()]);
+      case 'billing':
+        return Promise.all([reportUsage(), sendTrialEmails(mailer)]);
       default:
         throw new Error(`unknown exports job ${job.name}`);
     }
   },
 };
 
-/** Repeatable jobs: scheduled-export sweep every 5 minutes, retention once a day. */
+/** Repeatable jobs: export sweep every 5 minutes, billing hourly, retention once a day. */
 async function registerSchedules() {
   const q = queue(QUEUES.exports);
   await q.upsertJobScheduler('exports-tick', { every: 5 * 60_000 }, { name: 'tick' });
   await q.upsertJobScheduler('retention-daily', { pattern: '15 3 * * *' }, { name: 'retention' });
+  await q.upsertJobScheduler('billing-hourly', { pattern: '7 * * * *' }, { name: 'billing' });
 }
 
 function start() {

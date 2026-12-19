@@ -1,5 +1,6 @@
 import { emit } from '../services/webhooks';
 import { responseEventData, sessionEventData } from '../services/event-payloads';
+import { shareOrigin } from '../services/custom-domains';
 import { enqueueEvents, ingestBatch, ingestMode } from '../services/ingest';
 import { ask, assertAiAllowed } from '../ai/genie';
 import { randomBytes } from 'node:crypto';
@@ -239,11 +240,16 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const v = await prisma().video.findFirst({
         where: { publicId: req.params.publicId, deletedAt: null },
-        select: { settings: true },
+        select: { settings: true, workspaceId: true },
       });
       const list = v ? parseSettings(v.settings).domainWhitelist : [];
+      // The web proxy serves a video on a custom domain only if it is this workspace's.
+      const origin = v ? await shareOrigin(v.workspaceId) : null;
       reply.header('cache-control', 'public, max-age=60');
-      return { frameAncestors: list.length ? list : null };
+      return {
+        frameAncestors: list.length ? list : null,
+        customDomain: origin?.startsWith('https://') ? new URL(origin).hostname : null,
+      };
     },
   );
 

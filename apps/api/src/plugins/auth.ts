@@ -121,6 +121,8 @@ export default fp(async (app) => {
   app.decorateRequest('ctx', null as unknown as WorkspaceContext);
 
   app.addHook('onRequest', async (req) => {
+    // SCIM authenticates with its own bearer tokens (routes/scim.ts).
+    if (req.url.startsWith('/scim/')) return;
     req.principal = await resolvePrincipal(req);
     // CSRF: cookie-authenticated, state-changing requests must echo the session's CSRF token.
     const csrfExempt = req.routeOptions.config?.csrf === false;
@@ -167,7 +169,8 @@ export function requireWorkspace(permission: Permission): preHandlerHookHandler 
         where: { workspaceId_userId: { workspaceId, userId: p.user.id } },
       });
       // Non-members get 404-like 403 without revealing whether the workspace exists.
-      if (!membership) throw forbidden('You are not a member of this workspace');
+      if (!membership || !membership.active)
+        throw forbidden('You are not a member of this workspace');
       role = membership.role;
       if (!can(role, permission)) throw forbidden();
     }

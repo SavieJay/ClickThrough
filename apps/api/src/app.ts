@@ -26,6 +26,12 @@ import apiMetaRoutes from './routes/api-meta';
 import zapierRoutes from './routes/zapier';
 import integrationRoutes from './routes/integrations';
 import lmsRoutes from './routes/lms';
+import billingRoutes from './routes/billing';
+import domainRoutes from './routes/domains';
+import securityRoutes from './routes/security';
+import { scimRoutes, scimTokenRoutes } from './routes/scim';
+import { workspaceForDomain } from './services/custom-domains';
+import { ssoAdminRoutes, ssoAuthRoutes } from './routes/sso';
 import { ConsoleMailer, type Mailer } from './services/mailer';
 
 export interface AppOptions {
@@ -59,9 +65,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
     // The API serves JSON only; lock everything down.
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
   });
-  await app.register(cors, {
-    origin: (origin, cb) => cb(null, !origin || origin === e.WEB_ORIGIN),
-    credentials: true,
+  const corsBase = {
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: [
       'content-type',
@@ -79,6 +83,28 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       'x-ratelimit-reset',
       'retry-after',
     ],
+  };
+  // The app origin gets credentialed CORS everywhere. A verified custom player domain gets
+  // uncredentialed CORS on public (viewer) routes only.
+  await app.register(cors, {
+    delegator: (req, cb) => {
+      const origin = req.headers.origin;
+      if (!origin || origin === e.WEB_ORIGIN)
+        return cb(null, { ...corsBase, origin: true, credentials: true });
+      let host: string | null;
+      try {
+        const u = new URL(origin);
+        host = u.protocol === 'https:' ? u.hostname : null;
+      } catch {
+        host = null;
+      }
+      if (!host || !req.url?.startsWith('/v1/public/'))
+        return cb(null, { ...corsBase, origin: false });
+      workspaceForDomain(host).then(
+        (ws) => cb(null, { ...corsBase, origin: Boolean(ws), credentials: false }),
+        () => cb(null, { ...corsBase, origin: false }),
+      );
+    },
   });
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -136,6 +162,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
     async (v1) => {
       await v1.register(authRoutes, { prefix: '/auth' });
       await v1.register(oauthRoutes, { prefix: '/auth/oauth' });
+      await v1.register(ssoAuthRoutes, { prefix: '/auth/sso' });
       await v1.register(workspaceRoutes(mailer));
       await v1.register(videoRoutes);
       await v1.register(editorRoutes);
@@ -148,9 +175,15 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(zapierRoutes);
       await v1.register(integrationRoutes);
       await v1.register(lmsRoutes);
+      await v1.register(billingRoutes(mailer));
+      await v1.register(domainRoutes);
+      await v1.register(ssoAdminRoutes);
+      await v1.register(securityRoutes);
+      await v1.register(scimTokenRoutes);
     },
     { prefix: '/v1' },
   );
+  await app.register(scimRoutes, { prefix: '/scim/v2' });
 
   return app;
 }

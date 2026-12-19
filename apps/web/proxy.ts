@@ -2,28 +2,43 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { buildCsp, frameAncestorsFor } from './lib/csp';
 
 /**
- * Player pages (/v/:id, /embed/:id) may be framed only by the domains the video allows.
- * We look the allowlist up from the API and send a matching frame-ancestors policy.
+ * 1. Player pages (/v/:id, /embed/:id) may be framed only by the domains the video allows.
+ *    We look the allowlist up from the API and send a matching frame-ancestors policy.
+ * 2. Custom player domains: when APP_HOSTS (the app's own hostnames) is set, any other host
+ *    is a workspace's custom domain. There we serve only that workspace's player pages.
  */
 const apiOrigin = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const apiInternal = process.env.API_INTERNAL_URL ?? apiOrigin;
-const cache = new Map<string, { at: number; value: string }>();
+const appHosts = (process.env.APP_HOSTS ?? '')
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
 
-async function ancestors(publicId: string): Promise<string> {
+interface Policy {
+  frameAncestors: string;
+  customDomain: string | null;
+}
+const cache = new Map<string, { at: number; value: Policy }>();
+
+async function policyFor(publicId: string): Promise<Policy> {
   const hit = cache.get(publicId);
   if (hit && Date.now() - hit.at < 60_000) return hit.value;
-  let value = '*';
+  let value: Policy = { frameAncestors: '*', customDomain: null };
   try {
     const res = await fetch(
       `${apiInternal}/v1/public/videos/${encodeURIComponent(publicId)}/embed-policy`,
-      {
-        signal: AbortSignal.timeout(1500),
-      },
+      { signal: AbortSignal.timeout(1500) },
     );
-    if (res.ok)
-      value = frameAncestorsFor(
-        ((await res.json()) as { frameAncestors: string[] | null }).frameAncestors,
-      );
+    if (res.ok) {
+      const body = (await res.json()) as {
+        frameAncestors: string[] | null;
+        customDomain?: string | null;
+      };
+      value = {
+        frameAncestors: frameAncestorsFor(body.frameAncestors),
+        customDomain: body.customDomain ?? null,
+      };
+    }
   } catch {
     // API unreachable: the page can't load the video either, so a permissive header is harmless.
   }
@@ -32,15 +47,36 @@ async function ancestors(publicId: string): Promise<string> {
   return value;
 }
 
+function requestHost(req: NextRequest): string {
+  const raw = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? '';
+  return raw.split(',')[0]!.trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+const notFound = () =>
+  new NextResponse('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+
 export async function proxy(req: NextRequest) {
-  const id = req.nextUrl.pathname.split('/')[2] ?? '';
+  const path = req.nextUrl.pathname;
+  const host = requestHost(req);
+  const customHost = appHosts.length > 0 && !appHosts.includes(host) ? host : null;
+  const m = /^\/(v|embed)\/([^/]+)\/?$/.exec(path);
+
+  if (!m) {
+    if (!customHost || path === '/embed.js') return NextResponse.next();
+    return notFound(); // the dashboard and sign-in never load on a custom domain
+  }
+
+  const id = m[2]!;
+  const valid = /^[A-Za-z0-9_-]{4,32}$/.test(id);
+  const policy = valid ? await policyFor(id) : { frameAncestors: "'none'", customDomain: null };
+  if (customHost && policy.customDomain !== customHost) return notFound();
+
   const res = NextResponse.next();
-  const fa = /^[A-Za-z0-9_-]{4,32}$/.test(id) ? await ancestors(id) : "'none'";
   res.headers.set(
     'Content-Security-Policy',
-    buildCsp(fa, { apiOrigin, dev: process.env.NODE_ENV !== 'production' }),
+    buildCsp(policy.frameAncestors, { apiOrigin, dev: process.env.NODE_ENV !== 'production' }),
   );
   return res;
 }
 
-export const config = { matcher: ['/v/:id', '/embed/:id'] };
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
