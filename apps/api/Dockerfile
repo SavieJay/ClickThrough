@@ -15,6 +15,8 @@ FROM base AS runtime
 ENV NODE_ENV=production
 COPY --from=build /repo /repo
 WORKDIR /repo
+# Media volume mount point for STORAGE_DRIVER=local; the API runs unprivileged.
+RUN mkdir -p /data/storage && chown node:node /data/storage
 USER node
 EXPOSE 4000
 CMD ["sh", "-c", "cd apps/api && npx prisma migrate deploy && node dist/server.js"]

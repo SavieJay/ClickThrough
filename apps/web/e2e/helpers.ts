@@ -37,7 +37,7 @@ export async function signUp(page: Page, prefix = 'e2e') {
   await page.getByLabel('Your name').fill('E2E Tester');
   await page.getByLabel('Work email').fill(email);
   await page.getByLabel('Password (10+ characters)').fill('correct-horse-battery');
-  await page.getByRole('button', { name: 'Start free trial' }).click();
+  await page.getByRole('button', { name: /^(Start free trial|Create account)$/ }).click();
   await page.getByRole('heading', { name: 'Videos' }).waitFor();
   return email;
 }

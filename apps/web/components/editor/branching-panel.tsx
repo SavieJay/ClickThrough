@@ -251,6 +251,8 @@ export function BranchGraph() {
       data-testid="branch-graph"
     >
       <ReactFlow
+        // Re-fit the view when scenes are added or removed (fitView only applies on mount).
+        key={derived.nodes.length}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}

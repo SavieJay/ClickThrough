@@ -9,8 +9,8 @@ and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D56).
 ```bash
 cp .env.example apps/api/.env      # set MASTER_KEY: openssl rand -base64 32
 echo "NEXT_PUBLIC_API_URL=http://localhost:4000" > apps/web/.env.local
-pnpm infra:up                       # docker compose: postgres (pgvector), redis, minio
-pnpm setup                          # install, prisma generate, migrate, seed
+pnpm infra:up                       # docker compose: postgres (pgvector), redis
+pnpm bootstrap                      # install, prisma generate, migrate, seed
 pnpm dev                            # API :4000, worker, web :3000
 ```
 

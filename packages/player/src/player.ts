@@ -462,6 +462,7 @@ class Player implements PlayerHandle {
 
   private onPause() {
     cancelAnimationFrame(this.raf);
+    this.heartbeat();
     this.track('pause');
     this.emit('pause', { t: this.currentTime });
     this.updatePlayButton();
@@ -478,9 +479,11 @@ class Player implements PlayerHandle {
     this.raf = requestAnimationFrame(step);
   }
 
+  /** Report watch time accumulated since the last beat. Also runs on pause and at the end, so
+   *  time watched just before a question or the end of the video is not lost. */
   private heartbeat() {
-    if (!this.media || this.media.paused || this.ended) return;
     const watched = Math.round(this.watchedSinceBeat * 10) / 10;
+    if (watched <= 0) return;
     this.watchedSinceBeat = 0;
     this.track('heartbeat', { watched });
   }
@@ -769,6 +772,7 @@ class Player implements PlayerHandle {
     if (nav && nav.type !== 'end') return this.navigate(nav);
     this.ended = true;
     this.media.pause();
+    this.heartbeat();
     this.track('ended');
     const missing = this.m.settings.requireCompletion ? this.rt.missingRequired() : [];
     if (!missing.length) {
@@ -784,9 +788,10 @@ class Player implements PlayerHandle {
     const parts: (HTMLElement | null)[] = [];
     if (incomplete) parts.push(h('p', { class: 'ct-feedback ct-bad' }, this.t('completeRequired')));
     else if (es.body) parts.push(h('p', {}, renderMergeTags(es.body, this.mergeCtx())));
-    const graded = this.m.settings.passingScore !== null && this.rt.responses.size > 0;
+    const score = this.rt.scorePercent;
+    const graded = this.m.settings.passingScore !== null && score !== null;
     if (graded) {
-      const pct = Math.round(this.rt.scorePercent);
+      const pct = Math.round(score);
       const passed = pct >= (this.m.settings.passingScore ?? 0);
       parts.push(
         h(

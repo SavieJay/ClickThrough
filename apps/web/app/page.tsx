@@ -14,7 +14,7 @@ export default function Home() {
       </p>
       <div className="flex gap-3">
         <Link href="/signup" className={buttonVariants({ size: 'lg' })}>
-          Start free trial
+          Get started
         </Link>
         <Link href="/login" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
           Sign in

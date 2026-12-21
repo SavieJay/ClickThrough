@@ -593,3 +593,13 @@ Real Stripe and identity-provider testing is deferred, so both areas ship switch
 The rest of the code is unchanged, so turning a flag on restores Phase 8 behaviour. The API
 tests for billing, plans and SSO set both flags; a separate test covers the defaults. The
 enterprise E2E spec skips itself unless the running API has both flags on.
+
+### D58. Local disk is the default media store; MinIO is gone from Compose
+
+The `minio/minio` and `minio/mc` images no longer pull from Docker Hub ("repository does not
+exist"), so `docker compose up` failed before any app code ran. Compose now starts only Postgres
+and Redis. Media goes to local disk (`STORAGE_DRIVER=local`, now also the code default), which the
+API already serves through signed URLs. In the containerised `app` profile the API and worker share
+a `media` volume. S3 remains supported for production (AWS S3, Cloudflare R2 or any S3-compatible
+store) by setting `STORAGE_DRIVER=s3` and the `S3_*` variables. This supersedes the MinIO default
+in D13.

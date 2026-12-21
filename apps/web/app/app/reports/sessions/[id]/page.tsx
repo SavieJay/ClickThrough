@@ -40,6 +40,11 @@ const EVENT_NAMES: Record<string, string> = {
   answer: 'Answered',
   branch: 'Branched',
   locale: 'Switched language',
+  ended: 'Reached the end',
+  rate: 'Changed speed',
+  captions: 'Captions',
+  chapter: 'Jumped to chapter',
+  fullscreen: 'Full screen',
 };
 const tc = (t: number | null) =>
   t === null ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;

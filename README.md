@@ -18,8 +18,8 @@ Requirements: Node 20+, pnpm 10, Docker (or local Postgres 16 with pgvector, Red
 ```bash
 cp .env.example apps/api/.env          # then set MASTER_KEY: openssl rand -base64 32
 echo "NEXT_PUBLIC_API_URL=http://localhost:4000" > apps/web/.env.local
-pnpm infra:up                           # postgres, redis, minio (docker compose)
-pnpm setup                              # install, generate Prisma client, migrate, seed
+pnpm infra:up                           # postgres, redis (docker compose)
+pnpm bootstrap                          # install, generate Prisma client, migrate, seed
 pnpm dev                                # API on :4000, web on :3000
 ```
 

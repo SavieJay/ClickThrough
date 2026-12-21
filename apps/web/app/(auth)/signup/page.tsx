@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
+import { useFlags } from '@/lib/flags';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FormError } from '@/components/auth/field';
@@ -17,6 +18,7 @@ export default function SignupPage() {
   const [workspaceName, setWorkspaceName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const trial = useFlags()?.billing ?? false;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -39,7 +41,9 @@ export default function SignupPage() {
     <Card className="w-full max-w-sm">
       <CardHeader>
         <CardTitle>Create your account</CardTitle>
-        <CardDescription>14-day free trial. No card required.</CardDescription>
+        <CardDescription>
+          {trial ? '14-day free trial. No card required.' : 'Free to use. No card required.'}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <OAuthButtons />
@@ -79,7 +83,7 @@ export default function SignupPage() {
             onChange={setWorkspaceName}
           />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Creating…' : 'Start free trial'}
+            {busy ? 'Creating…' : trial ? 'Start free trial' : 'Create account'}
           </Button>
         </form>
         <p className="text-center text-sm text-muted-foreground">

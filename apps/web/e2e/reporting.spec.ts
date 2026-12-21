@@ -112,6 +112,12 @@ test('author → anonymous viewer → per-viewer report and CSV', async ({ page,
   // The anonymous viewer's own report: answer, result, path and timeline.
   await page.getByRole('link', { name: /\d{4}/ }).first().click();
   await expect(page.getByRole('heading', { name: /Anonymous viewer/ })).toBeVisible();
+  // One correct answer to the only graded question: 100%. The viewer played 0–2s and 6–12s.
+  const kpi = (label: string) => page.getByRole('term').filter({ hasText: label }).locator('+ dd');
+  await expect(kpi('Score')).toHaveText('100%');
+  const watched = Number((await kpi('Watched').innerText()).replace(/s$/, ''));
+  expect(watched).toBeGreaterThanOrEqual(7);
+  expect(watched).toBeLessThanOrEqual(9);
   await expect(page.getByRole('cell', { name: 'The lighthouse' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Correct' })).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: 'Lighthouse' }).first()).toBeVisible();

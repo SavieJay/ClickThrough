@@ -15,8 +15,8 @@
     "test": "pnpm -r test",
     "db:migrate": "pnpm --filter @clickthrough/api db:migrate",
     "db:seed": "pnpm --filter @clickthrough/api db:seed",
-    "setup": "pnpm install && pnpm --filter @clickthrough/api db:generate && pnpm --filter @clickthrough/api db:deploy && pnpm db:seed",
-    "infra:up": "docker compose up -d postgres redis minio minio-init"
+    "bootstrap": "pnpm install && pnpm --filter @clickthrough/api db:generate && pnpm --filter @clickthrough/api db:deploy && pnpm db:seed",
+    "infra:up": "docker compose up -d postgres redis"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

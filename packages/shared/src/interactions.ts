@@ -378,7 +378,8 @@ export function defaultInteraction(
   const q = {
     prompt: 'Your question',
     required: false,
-    points: 0,
+    // Non-zero so that marking a correct answer makes the question count towards the score.
+    points: 10,
     retryLimit: 0,
     mustAnswerToContinue: false,
     showCorrectAnswer: false,

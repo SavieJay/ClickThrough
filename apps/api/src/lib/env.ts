@@ -32,7 +32,7 @@ export const envSchema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'MASTER_KEY must be 32 bytes, base64'),
 
   // Object storage
-  STORAGE_DRIVER: z.enum(['s3', 'local']).default('s3'),
+  STORAGE_DRIVER: z.enum(['s3', 'local']).default('local'),
   S3_ENDPOINT: z.string().url().optional(),
   S3_PUBLIC_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().default('us-east-1'),

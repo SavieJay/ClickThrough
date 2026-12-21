@@ -1,6 +1,9 @@
 # Local development stack.
-#   docker compose up -d postgres redis minio   # infra only, then `pnpm dev` on the host
-#   docker compose up --build                    # everything in containers
+#   docker compose up -d                       # postgres + redis, then `pnpm dev` on the host
+#   docker compose --profile app up --build    # everything in containers
+#
+# Media is stored on local disk (STORAGE_DRIVER=local). For S3-compatible storage set the S3_*
+# variables and STORAGE_DRIVER=s3; see docs/DEPLOY.md. Production uses deploy/compose.prod.yml.
 name: clickthrough
 
 x-app-env: &app-env
@@ -10,13 +13,10 @@ x-app-env: &app-env
   WEB_ORIGIN: http://localhost:3000
   API_ORIGIN: http://localhost:4000
   MASTER_KEY: ${MASTER_KEY:-ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}
-  STORAGE_DRIVER: s3
-  S3_ENDPOINT: http://minio:9000
-  S3_PUBLIC_ENDPOINT: http://localhost:9000
-  S3_BUCKET: clickthrough
-  S3_ACCESS_KEY_ID: minioadmin
-  S3_SECRET_ACCESS_KEY: minioadmin
-  S3_FORCE_PATH_STYLE: 'true'
+  STORAGE_DRIVER: local
+  LOCAL_STORAGE_DIR: /data/storage
+  BILLING_ENABLED: ${BILLING_ENABLED:-false}
+  SSO_ENABLED: ${SSO_ENABLED:-false}
 
 services:
   postgres:
@@ -39,53 +39,48 @@ services:
       interval: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ':9001'
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ['9000:9000', '9001:9001']
-    volumes: [miniodata:/data]
-    healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
-      interval: 5s
-      retries: 10
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on: { minio: { condition: service_healthy } }
-    entrypoint: >
-      sh -c "mc alias set local http://minio:9000 minioadmin minioadmin &&
-             mc mb -p local/clickthrough &&
-             mc anonymous set none local/clickthrough"
-
   api:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     environment: *app-env
     ports: ['4000:4000']
+    volumes: [media:/data/storage]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+    healthcheck:
+      # The API runs migrations before it listens, so healthy also means migrated.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      start_period: 60s
+      retries: 10
     profiles: [app]
 
   worker:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     command: ['node', 'apps/api/dist/worker.js']
     environment: *app-env
+    volumes: [media:/data/storage]
     depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
     profiles: [app]
 
   web:
-    build: { context: ., dockerfile: apps/web/Dockerfile }
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:4000
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      # Inlined into the browser bundle at build time.
+      args: { NEXT_PUBLIC_API_URL: 'http://localhost:4000' }
     ports: ['3000:3000']
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
     profiles: [app]
 
 volumes:
   pgdata:
-  miniodata:
+  media:

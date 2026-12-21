@@ -38,7 +38,8 @@ export class Runtime {
   private triggered = new Set<string>();
   private firedRules = new Set<string>();
   private lastTime = 0;
-  scorePercent = 0;
+  /** Null until the server reports a graded score (no graded questions answered yet). */
+  scorePercent: number | null = null;
 
   constructor(
     readonly m: PlayerManifest,
@@ -217,8 +218,8 @@ export class Runtime {
   }
 
   setScore(percent: number | null) {
-    this.scorePercent = percent ?? 0;
-    this.facts.score = this.scorePercent;
+    this.scorePercent = percent;
+    this.facts.score = percent ?? 0;
   }
 
   /** Where an answer sends the viewer (option → scene edges, then interaction rules). */
