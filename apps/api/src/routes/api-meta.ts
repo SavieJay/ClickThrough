@@ -14,6 +14,13 @@ const apiMetaRoutes: FastifyPluginAsync = async (app) => {
     return reply.header('cache-control', 'public, max-age=300').send(cached.doc);
   });
 
+  /** Which optional product areas this deployment has switched on (no auth). */
+  app.get('/meta/features', async (_req, reply) =>
+    reply
+      .header('cache-control', 'public, max-age=60')
+      .send({ billing: env().BILLING_ENABLED, sso: env().SSO_ENABLED }),
+  );
+
   /** Who am I, for API keys (used by the Zapier app's connection test). */
   app.get('/api-key', async (req) => {
     const p = req.principal;

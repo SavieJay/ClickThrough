@@ -1,3 +1,4 @@
+import './enable-flags';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import supertest from 'supertest';

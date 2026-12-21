@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, API_URL, ApiError } from '@/lib/api';
+import { useFlags } from '@/lib/flags';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FormError } from '@/components/auth/field';
@@ -26,6 +27,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [ssoUrl, setSsoUrl] = useState<string | null>(null);
   const [ssoMode, setSsoMode] = useState(false);
+  const flags = useFlags();
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -100,9 +102,11 @@ export default function LoginPage() {
         ) : (
           <>
             <OAuthButtons />
-            <Button type="button" variant="outline" onClick={() => setSsoMode(true)}>
-              Sign in with SSO
-            </Button>
+            {flags?.sso && (
+              <Button type="button" variant="outline" onClick={() => setSsoMode(true)}>
+                Sign in with SSO
+              </Button>
+            )}
             <form onSubmit={onSubmit} className="flex flex-col gap-4">
               <FormError message={error} />
               {ssoUrl && (

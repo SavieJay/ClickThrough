@@ -13,8 +13,11 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const DB = process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/clickthrough';
 const sql = (q: string) => execFileSync('psql', [DB, '-tAc', q], { encoding: 'utf8' }).trim();
 
-test('plans, trial and enterprise security settings', async ({ page }) => {
+test('plans, trial and enterprise security settings', async ({ page, request }) => {
   test.setTimeout(120_000);
+  // Billing and SSO are off by default (D57). Run with BILLING_ENABLED=true SSO_ENABLED=true.
+  const flags = await (await request.get(`${API}/v1/meta/features`)).json();
+  test.skip(!flags.billing || !flags.sso, 'needs BILLING_ENABLED and SSO_ENABLED on the API');
   const email = await signUp(page, 'ent');
   const wsId = sql(
     `SELECT m."workspaceId" FROM "Membership" m JOIN "User" u ON u.id = m."userId" WHERE u.email = '${email}'`,

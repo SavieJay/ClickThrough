@@ -1,3 +1,4 @@
+import './enable-flags';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Client, makeApp, resetDb } from './helpers';

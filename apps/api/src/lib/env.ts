@@ -101,6 +101,10 @@ export const envSchema = z.object({
   /** Days to keep raw player events when a workspace sets no retention of its own. */
   DEFAULT_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(395),
   RATE_LIMIT_DISABLED: bool,
+  /** Off (default): no plans or limits; every workspace gets every feature. */
+  BILLING_ENABLED: bool,
+  /** Off (default): SSO, verified domains and SCIM are unavailable. */
+  SSO_ENABLED: bool,
   /** Requests per minute for each API key (session traffic is limited per IP). */
   API_KEY_RATE_LIMIT: z.coerce.number().int().min(1).default(300),
   /** HubSpot API base URL (overridable for tests and sandboxes). */

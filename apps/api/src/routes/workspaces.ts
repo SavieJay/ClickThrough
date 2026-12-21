@@ -27,7 +27,7 @@ import { audit } from '../services/audit';
 import type { Mailer } from '../services/mailer';
 import { assertLimit } from '../services/billing';
 import { shareOrigin } from '../services/custom-domains';
-import { hasFeature } from '../services/entitlements';
+import { effectivePlan, hasFeature } from '../services/entitlements';
 
 const INVITE_TTL_DAYS = 7;
 
@@ -56,7 +56,12 @@ const workspaceRoutes =
         include: { subscription: { include: { plan: true } } },
       });
       const { customDomainToken: _token, ...rest } = ws;
-      return { ...rest, role: req.ctx.role, shareOrigin: await shareOrigin(ws.id) };
+      return {
+        ...rest,
+        role: req.ctx.role,
+        shareOrigin: await shareOrigin(ws.id),
+        features: (await effectivePlan(ws.id)).features,
+      };
     });
 
     app.patch('/workspace', { preHandler: requireWorkspace('workspace:update') }, async (req) => {

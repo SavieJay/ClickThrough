@@ -162,7 +162,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
     async (v1) => {
       await v1.register(authRoutes, { prefix: '/auth' });
       await v1.register(oauthRoutes, { prefix: '/auth/oauth' });
-      await v1.register(ssoAuthRoutes, { prefix: '/auth/sso' });
+      if (e.SSO_ENABLED) await v1.register(ssoAuthRoutes, { prefix: '/auth/sso' });
       await v1.register(workspaceRoutes(mailer));
       await v1.register(videoRoutes);
       await v1.register(editorRoutes);
@@ -175,15 +175,18 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
       await v1.register(zapierRoutes);
       await v1.register(integrationRoutes);
       await v1.register(lmsRoutes);
-      await v1.register(billingRoutes(mailer));
-      await v1.register(domainRoutes);
-      await v1.register(ssoAdminRoutes);
+      // Feature flags (D57): billing and SSO routes exist only when switched on.
+      if (e.BILLING_ENABLED) await v1.register(billingRoutes(mailer));
+      if (e.SSO_ENABLED) {
+        await v1.register(domainRoutes);
+        await v1.register(ssoAdminRoutes);
+      }
       await v1.register(securityRoutes);
-      await v1.register(scimTokenRoutes);
+      if (e.SSO_ENABLED) await v1.register(scimTokenRoutes);
     },
     { prefix: '/v1' },
   );
-  await app.register(scimRoutes, { prefix: '/scim/v2' });
+  if (e.SSO_ENABLED) await app.register(scimRoutes, { prefix: '/scim/v2' });
 
   return app;
 }

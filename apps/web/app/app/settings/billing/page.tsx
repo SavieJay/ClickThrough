@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { can, FEATURES, type Feature } from '@clickthrough/shared';
+import { useFlags } from '@/lib/flags';
 import { api, ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,22 @@ function Meter({ label, used, max }: { label: string; used: number; max: number 
 }
 
 export default function BillingPage() {
+  const flags = useFlags();
+  if (!flags) return null;
+  if (!flags.billing)
+    return (
+      <div className="max-w-3xl">
+        <SettingsHeader />
+        <p className="text-sm text-slate-600">
+          Billing is turned off on this deployment. Every workspace has all features with no usage
+          limits.
+        </p>
+      </div>
+    );
+  return <BillingDetails />;
+}
+
+function BillingDetails() {
   const { workspace, refresh } = useSession();
   const manage = can(workspace.role, 'billing:manage');
   const [data, setData] = useState<BillingSummary | null>(null);

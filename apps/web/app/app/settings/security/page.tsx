@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { can, type Feature } from '@clickthrough/shared';
 import { api } from '@/lib/api';
+import { useFlags } from '@/lib/flags';
 import { useSession } from '@/lib/session';
 import { PlanNote, SettingsHeader } from '@/components/settings/settings-header';
 import {
@@ -14,16 +15,16 @@ import {
   SsoSection,
   type DomainRow,
 } from '@/components/settings/security-sections';
-import type { BillingSummary } from '@/components/settings/types';
 
 export default function SecurityPage() {
   const { workspace } = useSession();
+  const flags = useFlags();
   const [features, setFeatures] = useState<Feature[] | null>(null);
   const [verified, setVerified] = useState(false);
   const onDomains = useCallback((d: DomainRow[]) => setVerified(d.some((x) => x.verified)), []);
 
   useEffect(() => {
-    void api<BillingSummary>('/v1/billing').then((b) => setFeatures(b.plan.features));
+    void api<{ features: Feature[] }>('/v1/workspace').then((w) => setFeatures(w.features));
   }, [workspace.id]);
 
   if (!can(workspace.role, 'workspace:update'))
@@ -35,7 +36,7 @@ export default function SecurityPage() {
         </p>
       </div>
     );
-  if (!features)
+  if (!features || !flags)
     return (
       <div className="max-w-3xl">
         <SettingsHeader />
@@ -47,7 +48,7 @@ export default function SecurityPage() {
   return (
     <div className="max-w-3xl space-y-6">
       <SettingsHeader />
-      {has('sso') ? (
+      {!flags.sso ? null : has('sso') ? (
         <>
           <DomainsSection onChange={onDomains} />
           <SsoSection hasVerifiedDomain={verified} />

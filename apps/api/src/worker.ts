@@ -56,7 +56,10 @@ async function registerSchedules() {
   const q = queue(QUEUES.exports);
   await q.upsertJobScheduler('exports-tick', { every: 5 * 60_000 }, { name: 'tick' });
   await q.upsertJobScheduler('retention-daily', { pattern: '15 3 * * *' }, { name: 'retention' });
-  await q.upsertJobScheduler('billing-hourly', { pattern: '7 * * * *' }, { name: 'billing' });
+  // Usage metering and trial emails only make sense with billing on.
+  if (env().BILLING_ENABLED)
+    await q.upsertJobScheduler('billing-hourly', { pattern: '7 * * * *' }, { name: 'billing' });
+  else await q.removeJobScheduler('billing-hourly');
 }
 
 function start() {

@@ -574,3 +574,22 @@ builds the policy for every page request:
 A unit test checks the policy shape and that each request gets a new nonce. A production-build
 check confirmed that every emitted `<script>` carries the nonce and that pages hydrate with no
 CSP violations.
+
+## After Phase 8
+
+### D57. Billing and SSO are feature-flagged off by default
+
+Real Stripe and identity-provider testing is deferred, so both areas ship switched off:
+
+- `BILLING_ENABLED=false` (default): `effectivePlan` returns Enterprise for every workspace, so
+  all features are on and no limit applies. The `/v1/billing` routes are not registered, the
+  hourly metering and trial-email job is not scheduled, and the Plan & billing tab is hidden.
+- `SSO_ENABLED=false` (default): the SSO login, SSO admin, verified-domain and SCIM routes
+  (including `/scim/v2`) are not registered, and stored SSO enforcement is ignored at login. The
+  web hides "Sign in with SSO" and the SSO/SCIM settings.
+- `GET /v1/meta/features` reports both flags to the web app; `GET /v1/workspace` now includes
+  the workspace's effective `features` so settings screens no longer need the billing API.
+
+The rest of the code is unchanged, so turning a flag on restores Phase 8 behaviour. The API
+tests for billing, plans and SSO set both flags; a separate test covers the defaults. The
+enterprise E2E spec skips itself unless the running API has both flags on.

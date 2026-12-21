@@ -333,6 +333,7 @@ export async function provisionSsoUser(conn: SsoConnection, id: SsoIdentity): Pr
 
 /** The enforced SSO connection that governs this email, if any (owners are exempt). */
 export async function enforcedSsoFor(email: string, userId?: string) {
+  if (!env().SSO_ENABLED) return null;
   const domain = emailDomain(email);
   if (!domain) return null;
   const domains = await prisma().verifiedDomain.findMany({

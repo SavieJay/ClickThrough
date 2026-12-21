@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useFlags } from '@/lib/flags';
 import { cn } from '@/lib/utils';
 
 const TABS = [
@@ -12,11 +13,13 @@ const TABS = [
 
 export function SettingsHeader({ title = 'Workspace settings' }: { title?: string }) {
   const pathname = usePathname();
+  const flags = useFlags();
+  const tabs = TABS.filter((t) => t.href !== '/app/settings/billing' || flags?.billing);
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">{title}</h1>
       <nav aria-label="Settings" className="mb-6 flex gap-1 border-b border-border">
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const active = pathname === t.href;
           return (
             <Link
