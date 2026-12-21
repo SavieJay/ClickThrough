@@ -6,6 +6,8 @@ const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@clickthrough/shared', '@clickthrough/player'],
   poweredByHeader: false,
+  // The dev badge also renders inside player embeds and covers their controls.
+  devIndicators: false,
   async headers() {
     const common = [
       { key: 'X-Content-Type-Options', value: 'nosniff' },

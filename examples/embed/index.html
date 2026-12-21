@@ -1,0 +1,140 @@
+<!doctype html>
+<!--
+  Plain HTML host page for testing ClickThrough embeds from another origin.
+
+  Serve this folder on any port, then open it with the video's public ID:
+    python3 -m http.server 8080 --directory examples/embed
+    http://localhost:8080/?id=<publicId>&app=http://localhost:3000
+
+  `app` is the web app's origin (defaults to http://localhost:3000). Nothing here is
+  specific to ClickThrough's own pages: it is what a customer would paste into their site.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Embed test page</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0 auto;
+        max-width: 960px;
+        padding: 16px;
+        color: #111;
+      }
+      section {
+        margin-block: 24px;
+      }
+      .frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+      }
+      .frame iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        margin-right: 8px;
+      }
+      ol {
+        font:
+          13px/1.4 ui-monospace,
+          monospace;
+        background: #f4f4f5;
+        padding: 8px 8px 8px 32px;
+        max-height: 220px;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Embed test page</h1>
+    <p id="config"></p>
+
+    <section aria-labelledby="h-iframe">
+      <h2 id="h-iframe">1. Iframe embed</h2>
+      <div class="frame">
+        <iframe
+          id="iframe-embed"
+          title="Interactive video (iframe)"
+          allow="autoplay; fullscreen; camera; microphone"
+          allowfullscreen
+        ></iframe>
+      </div>
+      <p>
+        <button type="button" data-cmd="play">Play</button>
+        <button type="button" data-cmd="pause">Pause</button>
+        <button type="button" data-cmd="seek" data-value="0">Restart</button>
+      </p>
+      <h3>postMessage events</h3>
+      <ol id="iframe-log" aria-live="polite"></ol>
+    </section>
+
+    <section aria-labelledby="h-script">
+      <h2 id="h-script">2. Script embed</h2>
+      <div id="script-embed" data-ct-company="Example Co"></div>
+      <h3>JavaScript API events</h3>
+      <ol id="script-log" aria-live="polite"></ol>
+    </section>
+
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search);
+        var id = q.get('id') || '';
+        var app = (q.get('app') || 'http://localhost:3000').replace(/\/$/, '');
+        document.getElementById('config').textContent = id
+          ? 'Video ' + id + ' from ' + app
+          : 'Add ?id=<publicId> to the URL.';
+        if (!/^[A-Za-z0-9_-]{4,32}$/.test(id)) return;
+
+        function log(listId, text) {
+          var li = document.createElement('li');
+          li.textContent = new Date().toISOString().slice(11, 19) + '  ' + text;
+          document.getElementById(listId).appendChild(li);
+        }
+
+        // 1. Iframe: listen to the player's postMessage events and send it commands.
+        var frame = document.getElementById('iframe-embed');
+        frame.src = app + '/embed/' + encodeURIComponent(id);
+        window.addEventListener('message', function (e) {
+          if (e.origin !== app || e.source !== frame.contentWindow) return;
+          var d = e.data;
+          if (d && d.source === 'clickthrough' && d.event)
+            log('iframe-log', d.event + ' ' + JSON.stringify(d.data || {}));
+        });
+        document.querySelectorAll('[data-cmd]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var msg = { source: 'clickthrough', command: b.dataset.cmd };
+            if (b.dataset.value !== undefined) msg.value = Number(b.dataset.value);
+            frame.contentWindow.postMessage(msg, app);
+          });
+        });
+
+        // 2. Script embed: the loader fills the element and exposes window.ClickThrough.
+        document.getElementById('script-embed').setAttribute('data-clickthrough-id', id);
+        var s = document.createElement('script');
+        s.src = app + '/embed.js';
+        s.async = true;
+        s.onload = function () {
+          var p = window.ClickThrough.get(id);
+          ['ready', 'play', 'pause', 'answer', 'branch', 'complete', 'error'].forEach(
+            function (ev) {
+              p.on(ev, function (data) {
+                log('script-log', ev + ' ' + JSON.stringify(data || {}));
+              });
+            },
+          );
+        };
+        document.body.appendChild(s);
+      })();
+    </script>
+  </body>
+</html>

@@ -524,6 +524,8 @@ class Player implements PlayerHandle {
   }
 
   private renderElements(t: number) {
+    // While a question waits for an answer it sits above the controls (and fills small players).
+    this.root.classList.toggle('ct-asking', !!this.blockingId);
     const visible = this.rt.visibleAt(t);
     if (this.blockingId) {
       const b = this.m.interactions.find((i) => i.id === this.blockingId);
@@ -569,7 +571,11 @@ class Player implements PlayerHandle {
       announce: (msg) => this.announce(msg),
     };
     const el = renderElement(it, ctx);
-    const wrap = h('div', { class: 'ct-el', 'data-element': it.type, 'data-id': it.id });
+    const wrap = h('div', {
+      class: blocking ? 'ct-el ct-blocking' : 'ct-el',
+      'data-element': it.type,
+      'data-id': it.id,
+    });
     wrap.setAttribute(
       'style',
       `left:${it.x}%;top:${it.y}%;width:${it.width}%;height:${it.height}%;z-index:${Math.min(it.zIndex, 10)};${styleFor(it)}`,

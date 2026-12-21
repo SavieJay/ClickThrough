@@ -39,6 +39,20 @@ values into the player as personalization params:
 
 Framing is limited to the video's domain allowlist, through a per-video `frame-ancestors` CSP.
 
+**Testing an embed:** `examples/embed/index.html` is a plain host page with both embed styles,
+host-to-player commands and a live event log. Serve it from any origin and pass the video:
+
+```bash
+python3 -m http.server 8080 --directory examples/embed
+# http://localhost:8080/?id=<publicId>&app=http://localhost:3000
+```
+
+The E2E spec `apps/web/e2e/embed-host.spec.ts` runs it from a separate origin on desktop and on
+emulated phones.
+
+**Small players:** below 520px wide, a question that pauses the video fills the player (6px
+inset) and sits above the controls, so its options and buttons stay reachable in phone embeds.
+
 ### URL parameters
 
 | Param          | Meaning                                                                                 |
