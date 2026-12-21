@@ -68,9 +68,11 @@ function start() {
     const w = new Worker(name, fn!, {
       connection: redis(),
       prefix: e.QUEUE_PREFIX,
-      concurrency: name === QUEUES.media ? 1 : 10,
+      concurrency: name === QUEUES.media ? 1 : name === QUEUES.events ? e.EVENTS_CONCURRENCY : 10,
     });
-    w.on('completed', (job) => log.info({ queue: name, jobId: job.id }, 'job completed'));
+    // Event batches complete thousands of times a second under load: log them at debug.
+    const level = name === QUEUES.events ? 'debug' : 'info';
+    w.on('completed', (job) => log[level]({ queue: name, jobId: job.id }, 'job completed'));
     w.on('failed', async (job, err) => {
       log.error({ queue: name, jobId: job?.id, err: err.message }, 'job failed');
       // After the final attempt, park the job in the dead-letter queue for inspection/replay.

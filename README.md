@@ -72,5 +72,6 @@ between tests. **Never point it at a database you care about.**
 - [Decisions](docs/DECISIONS.md)
 - [API reference](docs/API.md)
 - [Player SDK](docs/PLAYER_SDK.md)
+- [Event ingestion load test](docs/LOADTEST.md)
 - [Status report](docs/STATUS.md)
 - [Contributing](CONTRIBUTING.md)

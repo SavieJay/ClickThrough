@@ -6,6 +6,7 @@ import supertest from 'supertest';
 process.env.RATE_LIMIT_DISABLED = 'false';
 process.env.API_KEY_RATE_LIMIT = '3';
 const { Client, makeApp, resetDb } = await import('./helpers');
+const { prisma } = await import('../src/lib/db');
 
 let app: FastifyInstance;
 beforeAll(async () => {
@@ -34,4 +35,45 @@ describe('API key rate limits', () => {
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
     await get(b).expect(200); // other key unaffected
   });
+});
+
+describe('viewer limits', () => {
+  it('limits event batches per session, not per IP', async () => {
+    const c = await Client.signup(app, 'rl-viewer@example.com');
+    const v = await prisma().video.create({
+      data: {
+        workspaceId: c.workspaceId,
+        publicId: `rl${Date.now()}`,
+        title: 'v',
+        sourceType: 'url',
+        status: 'ready',
+        published: true,
+      },
+    });
+    const start = async () =>
+      (
+        await supertest(app.server)
+          .post('/v1/public/sessions')
+          .send({ publicId: v.publicId })
+          .expect(201)
+      ).body.sessionToken as string;
+    const [a, b] = [await start(), await start()];
+    let n = 0;
+    const send = (token: string) =>
+      supertest(app.server)
+        .post('/v1/events')
+        .send({
+          sessionToken: token,
+          events: [{ id: `evt${String(++n).padStart(8, '0')}`, type: 'heartbeat', ts: Date.now() }],
+        });
+    // Both viewers share one IP; 240 batches from it would have hit the old per-IP limit.
+    for (let i = 0; i < 120; i++) {
+      expect((await send(a)).status).toBe(202);
+      expect((await send(b)).status).toBe(202);
+    }
+    expect((await send(a)).status).toBe(429);
+    expect((await send(b)).status).toBe(429);
+    const c2 = await start();
+    expect((await send(c2)).status).toBe(202);
+  }, 60_000);
 });

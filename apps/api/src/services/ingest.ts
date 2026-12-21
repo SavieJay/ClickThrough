@@ -49,11 +49,14 @@ export async function ingestBatch(
   const unique = job.events.filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
   const { completedNow, ...result } = await prisma().$transaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${job.sessionId}))`;
-      const session = await tx.viewSession.findUnique({
-        where: { id: job.sessionId },
-        include: { video: { select: { durationSec: true } } },
-      });
+      // Lock and read in one round trip (the lock is taken before the row is read).
+      const [session] = await tx.$queryRaw<
+        { id: string; workspaceId: string; completed: boolean; durationSec: number | null }[]
+      >`
+        WITH l AS (SELECT pg_advisory_xact_lock(hashtext(${job.sessionId})))
+        SELECT s.id, s."workspaceId", s.completed, v."durationSec"
+        FROM l, "ViewSession" s JOIN "Video" v ON v.id = s."videoId"
+        WHERE s.id = ${job.sessionId}`;
       if (!session || session.workspaceId !== job.workspaceId)
         return { accepted: 0, duplicates: 0, completedNow: false };
 
@@ -73,14 +76,8 @@ export async function ingestBatch(
       });
       let completedNow = false;
       if (created.count > 0) {
-        await recomputeSession(tx, session.id, session.video.durationSec ?? 0);
-        if (!session.completed)
-          completedNow = !!(
-            await tx.viewSession.findUnique({
-              where: { id: session.id },
-              select: { completed: true },
-            })
-          )?.completed;
+        const completed = await recomputeSession(tx, session.id, session.durationSec ?? 0);
+        completedNow = completed && !session.completed;
       }
       return {
         accepted: created.count,
@@ -97,7 +94,12 @@ export async function ingestBatch(
 
 type Tx = Prisma.TransactionClient;
 
-export async function recomputeSession(tx: Tx, sessionId: string, durationSec: number) {
+/** Recompute a session's aggregates from all of its stored events. Returns `completed`. */
+export async function recomputeSession(
+  tx: Tx,
+  sessionId: string,
+  durationSec: number,
+): Promise<boolean> {
   const [agg] = await tx.$queryRaw<
     {
       watched: number | null;
@@ -105,6 +107,7 @@ export async function recomputeSession(tx: Tx, sessionId: string, durationSec: n
       completed: boolean | null;
       last: Date | null;
       completedAt: Date | null;
+      scenes: string[] | null;
     }[]
   >`
     SELECT
@@ -114,15 +117,13 @@ export async function recomputeSession(tx: Tx, sessionId: string, durationSec: n
       MAX(timecode) AS "maxT",
       BOOL_OR(type = 'complete') AS completed,
       MAX(ts) AS last,
-      MIN(ts) FILTER (WHERE type = 'complete') AS "completedAt"
+      MIN(ts) FILTER (WHERE type = 'complete') AS "completedAt",
+      ARRAY_AGG(payload->>'sceneId' ORDER BY ts, "receivedAt", id) FILTER (
+        WHERE type IN ('branch', 'view.started') AND jsonb_typeof(payload->'sceneId') = 'string'
+      ) AS scenes
     FROM "Event" WHERE "sessionId" = ${sessionId}`;
-  const scenes = await tx.$queryRaw<{ scene: string }[]>`
-    SELECT payload->>'sceneId' AS scene FROM "Event"
-    WHERE "sessionId" = ${sessionId} AND type IN ('branch', 'view.started')
-      AND jsonb_typeof(payload->'sceneId') = 'string'
-    ORDER BY ts, "receivedAt", id`;
   const path: string[] = [];
-  for (const { scene } of scenes) {
+  for (const scene of agg?.scenes ?? []) {
     if (path.length >= 500) break;
     if (path[path.length - 1] !== scene) path.push(scene.slice(0, 64));
   }
@@ -130,8 +131,9 @@ export async function recomputeSession(tx: Tx, sessionId: string, durationSec: n
     durationSec > 0 && agg?.maxT != null
       ? Math.min(100, Math.max(0, (agg.maxT / durationSec) * 100))
       : 0;
-  await tx.viewSession.update({
+  const updated = await tx.viewSession.update({
     where: { id: sessionId },
+    select: { completed: true },
     data: {
       watchedSeconds: agg?.watched ?? 0,
       maxProgressPct: maxPct,
@@ -140,4 +142,5 @@ export async function recomputeSession(tx: Tx, sessionId: string, durationSec: n
       ...(agg?.completed ? { completed: true, completedAt: agg.completedAt ?? new Date() } : {}),
     },
   });
+  return updated.completed;
 }

@@ -98,6 +98,9 @@ export const envSchema = z.object({
 
   /** queue: events are stored by the worker (production); inline: stored in the request. */
   EVENT_INGEST: z.enum(['queue', 'inline']).default('queue'),
+  /** Event batches processed in parallel per worker process. Keep below the Prisma pool size
+   *  (DATABASE_URL ?connection_limit=, default 2 × CPUs + 1). */
+  EVENTS_CONCURRENCY: z.coerce.number().int().min(1).max(200).default(10),
   /** Days to keep raw player events when a workspace sets no retention of its own. */
   DEFAULT_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(395),
   RATE_LIMIT_DISABLED: bool,

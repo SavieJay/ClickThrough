@@ -603,3 +603,12 @@ API already serves through signed URLs. In the containerised `app` profile the A
 a `media` volume. S3 remains supported for production (AWS S3, Cloudflare R2 or any S3-compatible
 store) by setting `STORAGE_DRIVER=s3` and the `S3_*` variables. This supersedes the MinIO default
 in D13.
+
+### D59. Viewer rate limits are per session
+
+The ingestion load test (docs/LOADTEST.md) showed the per-IP viewer limits would cut off a
+classroom or office behind one NAT address at about 20 viewers. `/v1/events` is now limited to
+120 batches a minute per session token (checked after body parsing; requests without a token fall
+back to the IP), `/v1/public/sessions/:id/responses` to 60 a minute per session, and session starts
+to 300 a minute per IP. Session tokens are signed, so the per-session budget cannot be multiplied
+without starting sessions, which stays IP-limited.

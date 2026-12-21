@@ -3,7 +3,8 @@ import { responseEventData, sessionEventData } from '../services/event-payloads'
 import { shareOrigin } from '../services/custom-domains';
 import { enqueueEvents, ingestBatch, ingestMode } from '../services/ingest';
 import { ask, assertAiAllowed } from '../ai/genie';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import {
@@ -57,6 +58,21 @@ const startSchema = z.object({
   referrer: z.string().max(500).optional(),
   embedded: z.boolean().optional(),
 });
+
+/**
+ * Viewer limits are per session where possible, not per IP: a classroom or office behind one
+ * NAT address would otherwise share a single budget (the player sends about 12 batches a
+ * minute). Session tokens are signed and starting a session is limited per IP.
+ */
+const VIEWER_SESSION_STARTS_PER_IP = 300;
+const EVENT_BATCHES_PER_SESSION = 120;
+const RESPONSES_PER_SESSION = 60;
+const bySessionToken = (req: FastifyRequest) => {
+  const token = (req.body as { sessionToken?: unknown } | undefined)?.sessionToken;
+  return typeof token === 'string' && token
+    ? `ev:${createHash('sha256').update(token).digest('base64url').slice(0, 22)}`
+    : `ev-ip:${req.ip}`;
+};
 
 const eventSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
@@ -286,7 +302,12 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/public/sessions',
-    { config: { csrf: false, rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    {
+      config: {
+        csrf: false,
+        rateLimit: { max: VIEWER_SESSION_STARTS_PER_IP, timeWindow: '1 minute' },
+      },
+    },
     async (req, reply) => {
       const body = parse(startSchema, req.body);
       const v = await findPublishedVideo(body.publicId);
@@ -336,7 +357,17 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/events',
-    { config: { csrf: false, rateLimit: { max: 240, timeWindow: '1 minute' } } },
+    {
+      config: {
+        csrf: false,
+        rateLimit: {
+          max: EVENT_BATCHES_PER_SESSION,
+          timeWindow: '1 minute',
+          hook: 'preHandler', // after body parsing, so the session token can be the key
+          keyGenerator: bySessionToken,
+        },
+      },
+    },
     async (req, reply) => {
       const body = parse(batchSchema, req.body);
       const session = await sessionFrom(body.sessionToken);
@@ -354,7 +385,16 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>(
     '/public/sessions/:id/responses',
-    { config: { csrf: false, rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    {
+      config: {
+        csrf: false,
+        rateLimit: {
+          max: RESPONSES_PER_SESSION,
+          timeWindow: '1 minute',
+          keyGenerator: (req) => `resp:${(req.params as { id: string }).id}`,
+        },
+      },
+    },
     async (req) => {
       const body = parse(responseSchema, req.body);
       const session = await sessionFrom(body.sessionToken, req.params.id);
