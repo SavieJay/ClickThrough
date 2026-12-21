@@ -74,15 +74,19 @@ test('anonymous viewer watches, answers and completes; embed bridge works', asyn
 
   // Script embed on a third-party page: iframe injection plus the postMessage bridge.
   // Chrome blocks public pages from reaching loopback unless local-network access is granted.
-  const host = await browser.newContext({ permissions: ['local-network-access'] });
+  const host = await browser.newContext({
+    permissions: ['local-network-access'],
+    ignoreHTTPSErrors: true,
+  });
+  const app = new URL(page.url()).origin;
   const hp = await host.newPage();
-  // A different origin than the app (127.0.0.1 vs localhost).
+  // A different origin than the app (127.0.0.1:3000 is never the app's origin here).
   await hp.route('http://127.0.0.1:3000/customer-page', (route) =>
     route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><html lang="en"><title>Host</title><body>
         <div data-clickthrough-id="${publicId}" style="width:640px;height:360px"></div>
-        <script src="http://localhost:3000/embed.js"></script></body></html>`,
+        <script src="${app}/embed.js"></script></body></html>`,
     }),
   );
   await hp.goto('http://127.0.0.1:3000/customer-page');

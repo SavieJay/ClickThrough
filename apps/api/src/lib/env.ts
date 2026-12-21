@@ -104,6 +104,9 @@ export const envSchema = z.object({
   /** Days to keep raw player events when a workspace sets no retention of its own. */
   DEFAULT_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(395),
   RATE_LIMIT_DISABLED: bool,
+  /** Reverse proxies in front of the API whose X-Forwarded-For entries are trusted for the
+   *  client IP (rate limits, IP allowlists, audit). 0 when the API is exposed directly. */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
   /** Off (default): no plans or limits; every workspace gets every feature. */
   BILLING_ENABLED: bool,
   /** Off (default): SSO, verified domains and SCIM are unavailable. */
@@ -123,8 +126,19 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
+  if (parsed.data.NODE_ENV === 'production' && DEV_MASTER_KEYS.has(parsed.data.MASTER_KEY))
+    throw new Error(
+      'Invalid environment configuration:\n  MASTER_KEY: the development key cannot be used in ' +
+        'production. Generate one with: openssl rand -base64 32',
+    );
   return parsed.data;
 }
+
+/** Keys published in docker-compose.yml and .env.example. */
+const DEV_MASTER_KEYS = new Set([
+  'ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=',
+  'AhH+i1/pj0X4Bv7e5KHCiTIEYX7H9Wb9hb+oIJC8hi8=',
+]);
 
 let cached: Env | undefined;
 export function env(): Env {

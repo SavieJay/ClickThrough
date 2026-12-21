@@ -239,6 +239,8 @@ describe('IP allowlist', () => {
     await from('2001:db8::5').get('/v1/videos').expect(200);
     const home = await from('198.51.100.9').get('/v1/videos').expect(403);
     expect(home.body.error.message).toMatch(/IP address is not allowed/);
+    // A forged X-Forwarded-For entry does not help: only the hop the proxy added is trusted.
+    await from('203.0.113.7, 198.51.100.9').get('/v1/videos').expect(403);
 
     // API keys are bound by the same list.
     const key = (

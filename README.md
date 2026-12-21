@@ -33,12 +33,13 @@ transcript. For results written by Claude and for translation, set `ANTHROPIC_AP
 **Reports** a moment after they happen. The demo workspace is seeded with 140 synthetic
 sessions so the dashboards have data.
 
-The demo workspace is on the Enterprise plan, so every feature can be tried. Without
-`STRIPE_SECRET_KEY`, plan changes on **Settings → Plan & billing** apply at once (a labelled
-development adapter). With Stripe keys and prices set, they go through Stripe Checkout.
+Billing and SSO are switched off by default (`BILLING_ENABLED`, `SSO_ENABLED`): every workspace
+gets every feature with no limits, and the billing and SSO screens are hidden (D57).
 
-To run everything in containers instead: `docker compose --profile app up --build`. For a
-production edge with custom player domains, see [deploy/Caddyfile](deploy/Caddyfile).
+To run everything in containers instead: `docker compose --profile app up --build`. To deploy to
+a server (Caddy with automatic HTTPS, Postgres, Redis, migrations), see
+[docs/DEPLOY.md](docs/DEPLOY.md). To try an embed on a plain page, see
+[examples/embed](examples/embed/index.html).
 
 ## Repository layout
 
@@ -73,5 +74,6 @@ between tests. **Never point it at a database you care about.**
 - [API reference](docs/API.md)
 - [Player SDK](docs/PLAYER_SDK.md)
 - [Event ingestion load test](docs/LOADTEST.md)
+- [Deployment](docs/DEPLOY.md)
 - [Status report](docs/STATUS.md)
 - [Contributing](CONTRIBUTING.md)

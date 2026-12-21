@@ -76,6 +76,9 @@ services:
       dockerfile: apps/web/Dockerfile
       # Inlined into the browser bundle at build time.
       args: { NEXT_PUBLIC_API_URL: 'http://localhost:4000' }
+    environment:
+      # Server-side calls (embed policies, custom domains) go to the API container.
+      API_INTERNAL_URL: http://api:4000
     ports: ['3000:3000']
     depends_on:
       api: { condition: service_healthy }

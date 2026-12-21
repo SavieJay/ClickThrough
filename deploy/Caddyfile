@@ -1,28 +1,50 @@
-# Example edge config for production (not used by `docker compose up` for local dev).
+# Production edge (used by deploy/compose.prod.yml).
 #
-# - app.example.com      → web (dashboard + player)
-# - api.example.com      → API (also serves /scim/v2)
-# - any other hostname   → a workspace's custom player domain (videos.customer.com CNAME'd to
-#                          app.example.com). Caddy asks the API before issuing a certificate, so
-#                          only verified, entitled domains ever get one.
+# - {$APP_DOMAIN}      → web (dashboard and player pages)
+# - {$API_DOMAIN}      → API
+# - any other hostname → a workspace's custom player domain (videos.customer.com CNAMEd to
+#                        {$APP_DOMAIN}). Caddy asks the API before issuing a certificate, so
+#                        only verified domains ever get one.
 #
-# Set APP_HOSTS=app.example.com on the web service so it treats other hosts as custom domains.
-
+# Caddy obtains and renews certificates automatically (no account email is needed).
 {
 	on_demand_tls {
 		ask http://api:4000/v1/public/custom-domains/check
 	}
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
 }
 
-app.example.com {
+(common) {
+	encode zstd gzip
+	header -Server
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$APP_DOMAIN} {
+	import common
 	reverse_proxy web:3000
 }
 
-api.example.com {
-	reverse_proxy api:4000
+{$API_DOMAIN} {
+	import common
+	# The API sets its own security headers. It sees the client IP through X-Forwarded-For,
+	# which Caddy sets (and replaces when a client sends one); TRUST_PROXY_HOPS=1 matches this.
+	reverse_proxy api:4000 {
+		health_uri /healthz
+	}
 }
 
 https:// {
+	import common
 	tls {
 		on_demand
 	}

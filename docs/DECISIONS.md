@@ -612,3 +612,15 @@ classroom or office behind one NAT address at about 20 viewers. `/v1/events` is 
 back to the IP), `/v1/public/sessions/:id/responses` to 60 a minute per session, and session starts
 to 300 a minute per IP. Session tokens are signed, so the per-session budget cannot be multiplied
 without starting sessions, which stays IP-limited.
+
+### D60. Production deployment: one Compose host behind Caddy
+
+`deploy/compose.prod.yml` runs Caddy, web, API, worker, Postgres and Redis on one host, with a
+one-shot `migrate` service that the API and worker wait for. Caddy terminates TLS for the app and
+API domains, issues on-demand certificates only for custom domains the API has verified, and sets
+HSTS on every site. Only Caddy publishes ports. Because the API sits behind exactly one proxy, it
+now trusts a fixed number of proxy hops (`TRUST_PROXY_HOPS`, default 1) instead of every
+`X-Forwarded-For` entry, which let clients forge their IP and slip past IP allowlists and rate
+limits. In production the API refuses to start with the development `MASTER_KEY` from
+`.env.example`. Kubernetes manifests and zero-downtime deploys are left for later; DEPLOY.md says
+what to change as traffic grows.

@@ -2,7 +2,12 @@
 
 All eight phases in [PLAN.md](PLAN.md) are built, tested and committed. This report covers what
 exists, how it was verified, which parts are adapters or stubs, and what is left. Design choices
-and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D56).
+and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D59).
+
+Since the build phases: billing and SSO are feature-flagged off by default with full access for
+every workspace (D57); the core flow, embeds and phone-sized players were walked through and fixed
+(see [Post-build fixes](#post-build-fixes)); event ingestion was load-tested
+([LOADTEST.md](LOADTEST.md)); and a basic production deployment was added ([DEPLOY.md](DEPLOY.md)).
 
 ## Run it
 
@@ -14,8 +19,8 @@ pnpm bootstrap                      # install, prisma generate, migrate, seed
 pnpm dev                            # API :4000, worker, web :3000
 ```
 
-Sign in as **demo@clickthrough.dev / demo-password-123**. The demo workspace is on the
-Enterprise plan. It has 3 published videos (a quiz, a branching conversation and a product tour
+Sign in as **demo@clickthrough.dev / demo-password-123**. The demo workspace has 3 published
+videos (a quiz, a branching conversation and a product tour
 with lead capture) and 140 synthetic viewer sessions.
 
 ## What was built
@@ -53,14 +58,17 @@ with lead capture) and 140 synthetic viewer sessions.
 
 All results below are from the final run on this branch.
 
-| Check                                   | Result                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `pnpm lint`, `pnpm typecheck`, Prettier | Clean                                                                                                        |
-| `pnpm test`                             | 211 tests pass: API 125 (19 files, real Postgres + Redis), shared 63, player 17, Zapier app 3, web 3 (proxy) |
-| `pnpm -r build`                         | API (tsup), player bundle and Next.js production build succeed                                               |
-| Playwright E2E                          | 9/9 pass, with axe (WCAG 2 A/AA) on the key pages of each flow                                               |
-| Seed                                    | 3 ready, published demo videos on an Enterprise workspace                                                    |
-| `docker compose config`                 | Valid                                                                                                        |
+| Check                                   | Result                                                                                                          |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`, `pnpm typecheck`, Prettier | Clean                                                                                                           |
+| `pnpm test`                             | 215 tests pass: API 130 (21 files, real Postgres + Redis), shared 63, player 17, Zapier app 3, web 3 (proxy)    |
+| `pnpm -r build`                         | API (tsup), player bundle and Next.js production build succeed                                                  |
+| Playwright E2E (`pnpm dev`)             | 9 pass, 1 skipped (enterprise: needs both flags on), with axe (WCAG 2 A/AA) on the key pages of each flow       |
+| Playwright E2E (production stack)       | 7/7 core specs pass against production builds behind Caddy over HTTPS (`E2E_BASE_URL`)                          |
+| Embeds                                  | Plain HTML host page on another origin: desktop Chromium, Pixel 7 and iPhone 13 emulation                       |
+| Load test                               | No accepted event lost up to ~20,000 simulated viewers; ~1,500 events/s per worker ([LOADTEST.md](LOADTEST.md)) |
+| Seed                                    | 3 ready, published demo videos on an Enterprise workspace                                                       |
+| `docker compose config`                 | Valid (dev and `deploy/compose.prod.yml`); Caddyfile validated with Caddy 2.10.2                                |
 
 The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.spec.ts`,
 `editor.spec.ts`):
@@ -77,8 +85,15 @@ The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.s
 The build environment has no Docker daemon and no access to most third-party hosts. Where that
 mattered, the code was tested against local stand-ins that speak the real protocol:
 
-- **`docker compose up`:** not run, because there is no Docker daemon. Postgres and Redis ran
-  natively instead. The compose file validates, and CI uses the same service images.
+- **`docker compose up`:** a Docker daemon now starts here, but no image can be pulled: Docker Hub
+  answers 429 (rate limit) and its mirrors are blocked by the network policy. Instead, each
+  Dockerfile's steps were replayed in a clean clone (filtered install, build, start command), and
+  the production topology ran natively behind Caddy with the E2E suite passing against it.
+  Postgres and Redis ran natively. Building and starting the images is the first thing to check on
+  a machine with Docker Hub access.
+- **Real Safari/WebKit and real phones:** only Chromium is installed; phones were emulated
+  (viewport, touch, user agent). iOS Safari plays HLS natively rather than through hls.js, so it
+  deserves a check on a device.
 - **Stripe:** tested against a fake Stripe HTTP server, with real signatures from the Stripe
   SDK.
 - **HubSpot:** tested against a local stub.
@@ -88,10 +103,30 @@ mattered, the code was tested against local stand-ins that speak the real protoc
   - SAML was tested with assertions signed by an openssl certificate (xml-crypto).
   - A sign-in through Okta or Entra ID has not been tried.
 - **DNS TXT checks:** tested through a swappable resolver.
-- **On-demand TLS:** the Caddy config is an example; issuing real certificates was not tried.
+- **TLS:** Caddy served the stack with its local CA; Let's Encrypt issuance needs a public host.
 - **SMTP:** tested against a local SMTP server.
 - **SCORM:** ADL's XSDs are not reachable from here, so SCORM manifests get structural checks.
   cmi5 is checked against its official XSD.
+
+## Post-build fixes
+
+Found by walking the core flow in a browser, embedding the player on a plain page, load-testing
+ingestion and rehearsing the deployment:
+
+| Problem                                                                                                                                                   | Fix                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| A correct answer scored nothing: new questions were worth 0 points (report "—", player "0%")                                                              | New questions default to 10 points; the player no longer shows null as 0%  |
+| Watch time lost on every pause and at the end (report said 4 s for 8 s watched)                                                                           | Heartbeats flush accumulated time on pause and at the end                  |
+| On phone-sized players the question's Submit button sat under the control bar                                                                             | A blocking question sits above the controls and fills players under 520 px |
+| `pnpm setup` is a pnpm built-in, so the documented setup never ran                                                                                        | Renamed to `pnpm bootstrap`                                                |
+| `docker compose up` needed MinIO images that no longer exist on Docker Hub                                                                                | Local disk storage by default; S3 stays supported (D58)                    |
+| Compose `app` profile: web called `localhost:4000` from inside its container; API URL ignored; worker raced migrations                                    | `API_INTERNAL_URL`, build arg, healthcheck-gated start-up                  |
+| Viewer rate limits per IP cut off a classroom behind one NAT at ~20 viewers                                                                               | Limits per viewer session (D59)                                            |
+| Ingestion worker: 9 database round trips per batch                                                                                                        | 6 round trips, ~50% more throughput; `EVENTS_CONCURRENCY`                  |
+| `trustProxy: true` let clients forge their IP with `X-Forwarded-For`                                                                                      | `TRUST_PROXY_HOPS` (default 1)                                             |
+| Production could boot with the published development `MASTER_KEY`                                                                                         | Refused at start-up                                                        |
+| Signup promised a trial with billing off; timeline showed raw event names; branch graph didn't fit new scenes; Next.js dev badge covered embedded players | Copy follows the flag; labels; re-fit; badge off                           |
+| No HSTS on the app domain                                                                                                                                 | Set at the Caddy edge for every site                                       |
 
 ## Adapters and stubs (all clearly labelled)
 
@@ -118,3 +153,5 @@ mattered, the code was tested against local stand-ins that speak the real protoc
 - **Enterprise checkout** is sales-led. There is no self-serve contract flow.
 - **Zapier:** publishing the app (`zapier push`) needs a Zapier account.
 - **Prisma** stays on v6 (D7). Upgrading to v7 is a separate task.
+- **Demo videos** stream a public sample HLS file, so the seeded demo needs internet access.
+- **Images** include development dependencies; a slimmer runtime stage would cut their size.

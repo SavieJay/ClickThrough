@@ -54,7 +54,8 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
             ],
             ...(e.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
           },
-    trustProxy: true,
+    // A hop count, never `true`: trusting every hop would let clients forge their IP.
+    trustProxy: (_addr: string, hop: number) => hop < e.TRUST_PROXY_HOPS,
     bodyLimit: 1024 * 1024,
     routerOptions: { maxParamLength: 1024 },
     genReqId: () => crypto.randomUUID(),

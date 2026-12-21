@@ -26,11 +26,15 @@ async function watchOn(
   browser: Browser,
   publicId: string,
   device: (typeof devices)[string] | null,
+  app: string,
 ) {
   const { defaultBrowserType: _ignored, ...opts } = device ?? { defaultBrowserType: 'chromium' };
-  const ctx = await browser.newContext(device ? opts : { viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({
+    ...(device ? opts : { viewport: { width: 1280, height: 900 } }),
+    ignoreHTTPSErrors: true,
+  });
   const page = await ctx.newPage();
-  await page.goto(`${host}/?id=${publicId}`);
+  await page.goto(`${host}/?id=${publicId}&app=${encodeURIComponent(app)}`);
   const iframeLog = page.locator('#iframe-log');
   const scriptLog = page.locator('#script-log');
   await expect(iframeLog).toContainText('ready {"title":"e2e-sample"', { timeout: 20_000 });
@@ -91,7 +95,8 @@ test('embeds on a plain HTML page from another origin, desktop and phones', asyn
   await expect(link).toHaveValue(/\/v\/[A-Za-z0-9_-]+$/);
   const publicId = (await link.inputValue()).split('/').pop()!;
 
-  await watchOn(browser, publicId, null);
-  await watchOn(browser, publicId, devices['Pixel 7']);
-  await watchOn(browser, publicId, devices['iPhone 13']);
+  const app = new URL(page.url()).origin;
+  await watchOn(browser, publicId, null, app);
+  await watchOn(browser, publicId, devices['Pixel 7'], app);
+  await watchOn(browser, publicId, devices['iPhone 13'], app);
 });
