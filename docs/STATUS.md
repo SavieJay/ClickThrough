@@ -92,7 +92,9 @@ tested against local stand-ins that speak the real protocol:
 - **Docker:** images were pulled through Google's Docker Hub mirror (Docker Hub itself answers
   429 here) and built through this machine's proxy, so both compose files ran with real
   containers. The [Images workflow](../.github/workflows/images.yml) repeats that on GitHub's
-  runners for every pull request; its first run there is still to come.
+  runners for every pull request, and passes there (all three images build from the unmodified
+  Dockerfiles, the stack comes up healthy, 7/7 core specs pass). Its publish step runs only on
+  pushes to `main`, which this repository doesn't have yet, so publishing hasn't run.
 - **Real Safari/WebKit and real phones:** only Chromium is installed; phones were emulated
   (viewport, touch, user agent). iOS Safari plays HLS natively rather than through hls.js, so it
   deserves a check on a device.
