@@ -638,5 +638,7 @@ browser's API URL is runtime configuration (`API_PUBLIC_URL`, passed to the page
 tag and used for the CSP), so one image serves any domain; `NEXT_PUBLIC_API_URL` remains the
 build-time fallback for local development. `.github/workflows/images.yml` builds the images,
 starts `deploy/compose.prod.yml` from them with Caddy's local CA (`CADDY_GLOBAL_OPTIONS`), runs
-the core end-to-end tests through Caddy and, on `main` only, publishes them to GitHub Container
-Registry tagged with the commit SHA and `main`.
+the core end-to-end tests through Caddy and, only on pushes to the default branch, publishes them
+to GitHub Container Registry tagged with the commit SHA and `latest`. Both workflows run on pushes
+to `claude/dreamy-clarke-bg8evm`, the repository's only and default branch; pushes queue rather
+than cancel each other, so a publish never stops halfway.

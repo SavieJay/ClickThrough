@@ -73,18 +73,20 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env run --rm tools 
 
 ### Published images
 
-The [Images workflow](../.github/workflows/images.yml) builds the three images on every pull
-request, starts this exact stack from them and runs the end-to-end tests through Caddy. On
-`main` it then publishes the tested images to GitHub Container Registry, tagged with the commit
-SHA and `main`:
+The [Images workflow](../.github/workflows/images.yml) builds the three images on every push to
+`claude/dreamy-clarke-bg8evm` and every pull request, starts this exact stack from them and runs
+the end-to-end tests through Caddy. On pushes to the repository's default branch (currently
+`claude/dreamy-clarke-bg8evm`) it then publishes the tested images to GitHub Container Registry,
+tagged with the commit SHA and `latest`:
 
 - `ghcr.io/<github-owner>/clickthrough-api` (API, and migrations)
 - `ghcr.io/<github-owner>/clickthrough-worker` (background jobs, with ffmpeg)
 - `ghcr.io/<github-owner>/clickthrough-web`
 
 The images don't depend on your domains, so one build serves any install. To run them instead
-of building, set `IMAGE_PREFIX=ghcr.io/<github-owner>/clickthrough` (lowercase) and `VERSION`
-to a commit SHA in `deploy/.env`, then:
+of building, set `IMAGE_PREFIX=ghcr.io/<github-owner>/clickthrough` (lowercase) in
+`deploy/.env`, and `VERSION` to a commit SHA (recommended: you choose when to upgrade) or
+`latest` (the newest tested build), then:
 
 ```bash
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env pull
@@ -95,8 +97,9 @@ New packages on GitHub Container Registry start out private. Either make each on
 package settings on GitHub, or first run `docker login ghcr.io` on the server with a GitHub token
 that has the `read:packages` scope.
 
-Publishing runs on pushes to `main`. A manual run of the workflow (Actions → Images → Run
-workflow) builds and tests without publishing.
+A manual run of the workflow (Actions → Images → Run workflow) builds and tests without
+publishing. If you later make `main` the default branch, add it to the workflow's `push`
+branches (in both workflows) so publishing follows it.
 
 ## Health and logs
 
