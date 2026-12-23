@@ -91,8 +91,12 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env pull
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --no-build
 ```
 
-Packages of a private repository are private: first run `docker login ghcr.io` with a GitHub
-token that has the `read:packages` scope.
+New packages on GitHub Container Registry start out private. Either make each one public in its
+package settings on GitHub, or first run `docker login ghcr.io` on the server with a GitHub token
+that has the `read:packages` scope.
+
+Publishing runs on pushes to `main`. A manual run of the workflow (Actions → Images → Run
+workflow) builds and tests without publishing.
 
 ## Health and logs
 

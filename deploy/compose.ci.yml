@@ -1,0 +1,5 @@
+# CI only (.github/workflows/images.yml): publish no host ports. Runners may already use 80/443;
+# the job reaches Caddy at its container address instead, under the same hostnames.
+services:
+  caddy:
+    ports: !reset []
