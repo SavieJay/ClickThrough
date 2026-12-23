@@ -7,7 +7,9 @@ import { buildCsp, frameAncestorsFor } from './lib/csp';
  * 2. Custom player domains: when APP_HOSTS (the app's own hostnames) is set, any other host
  *    is a workspace's custom domain. There we serve only that workspace's player pages.
  */
-const apiOrigin = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+// Read at runtime (API_PUBLIC_URL) so one image serves any domain; see lib/api.ts.
+const apiOrigin =
+  process.env.API_PUBLIC_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 const apiInternal = process.env.API_INTERNAL_URL ?? apiOrigin;
 const appHosts = (process.env.APP_HOSTS ?? '')
   .split(',')
@@ -83,8 +85,9 @@ export async function proxy(req: NextRequest) {
   const m = /^\/(v|embed)\/([^/]+)\/?$/.exec(path);
 
   if (!m) {
-    if (customHost && path !== '/embed.js') return notFound(); // no dashboard on custom domains
-    if (path === '/embed.js') return NextResponse.next();
+    // Health probes and the embed script answer on every host.
+    if (path === '/embed.js' || path === '/healthz') return NextResponse.next();
+    if (customHost) return notFound(); // no dashboard on custom domains
     // Dashboard, sign-in and other pages may never be framed.
     return withCsp(req, "'none'");
   }

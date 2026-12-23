@@ -32,4 +32,20 @@ describe('production configuration', () => {
       }).TRUST_PROXY_HOPS,
     ).toBe(1);
   });
+
+  it('treats empty settings as unset', () => {
+    const e = loadEnv({
+      ...base,
+      NODE_ENV: 'production',
+      MASTER_KEY: Buffer.alloc(32, 7).toString('base64'),
+      S3_ENDPOINT: '',
+      SMTP_URL: '',
+      BILLING_ENABLED: '',
+      STORAGE_DRIVER: '',
+    });
+    expect(e.S3_ENDPOINT).toBeUndefined();
+    expect(e.SMTP_URL).toBeUndefined();
+    expect(e.BILLING_ENABLED).toBe(false);
+    expect(e.STORAGE_DRIVER).toBe('local');
+  });
 });

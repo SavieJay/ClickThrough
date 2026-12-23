@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { API_URL, api } from '@/lib/api';
+import { apiUrl, api } from '@/lib/api';
 import { buttonVariants } from '@/components/ui/button';
 
 const LABELS: Record<string, string> = {
@@ -22,7 +22,7 @@ export function OAuthButtons() {
       {providers.map((p) => (
         <a
           key={p}
-          href={`${API_URL}/v1/auth/oauth/${p}`}
+          href={`${apiUrl()}/v1/auth/oauth/${p}`}
           className={buttonVariants({ variant: 'outline' })}
         >
           {LABELS[p] ?? p}

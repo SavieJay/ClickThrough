@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { API_SCOPES, can } from '@clickthrough/shared';
-import { api, API_URL, ApiError } from '@/lib/api';
+import { api, apiUrl, ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -69,7 +69,7 @@ export default function ApiKeysPage() {
             reference is the{' '}
             <a
               className="text-primary underline"
-              href={`${API_URL}/v1/openapi.json`}
+              href={`${apiUrl()}/v1/openapi.json`}
               target="_blank"
               rel="noreferrer"
             >

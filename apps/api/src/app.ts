@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -39,6 +40,19 @@ export interface AppOptions {
   logger?: boolean;
 }
 
+/**
+ * Pretty logs are for local development. pino-pretty is a dev dependency, so the production
+ * images (also used by docker-compose.yml in development mode) fall back to JSON logs.
+ */
+function prettyLogsAvailable(): boolean {
+  try {
+    createRequire(import.meta.url).resolve('pino-pretty');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> {
   const e = env();
   const app = Fastify({
@@ -52,7 +66,9 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
               'req.headers.cookie',
               'req.headers["x-csrf-token"]',
             ],
-            ...(e.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
+            ...(e.NODE_ENV === 'development' && prettyLogsAvailable()
+              ? { transport: { target: 'pino-pretty' } }
+              : {}),
           },
     // A hop count, never `true`: trusting every hop would let clients forge their IP.
     trustProxy: (_addr: string, hop: number) => hop < e.TRUST_PROXY_HOPS,

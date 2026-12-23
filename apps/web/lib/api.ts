@@ -1,4 +1,18 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+const BUILD_TIME_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+let browserApiUrl: string | null = null;
+
+/**
+ * The API's public URL. The server reads API_PUBLIC_URL at runtime, so one built image serves
+ * any domain, and the root layout hands it to the browser in <meta name="ct-api-url">.
+ * NEXT_PUBLIC_API_URL (inlined at build time) is the fallback for local development.
+ */
+export function apiUrl(): string {
+  if (typeof window === 'undefined') return process.env.API_PUBLIC_URL || BUILD_TIME_API_URL;
+  browserApiUrl ??=
+    document.querySelector<HTMLMetaElement>('meta[name="ct-api-url"]')?.content ||
+    BUILD_TIME_API_URL;
+  return browserApiUrl;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -34,7 +48,7 @@ export async function api<T = unknown>(
     headers.set('content-type', 'application/json');
   if (csrfToken) headers.set('x-csrf-token', csrfToken);
   if (workspaceId) headers.set('x-workspace-id', workspaceId);
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     ...init,
     headers,
     credentials: 'include',
@@ -64,7 +78,7 @@ export async function apiText(path: string, body: unknown): Promise<string> {
   const headers = new Headers({ 'content-type': 'application/json' });
   if (csrfToken) headers.set('x-csrf-token', csrfToken);
   if (workspaceId) headers.set('x-workspace-id', workspaceId);
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     method: 'POST',
     headers,
     credentials: 'include',
@@ -87,7 +101,7 @@ export async function apiText(path: string, body: unknown): Promise<string> {
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
   const headers = new Headers();
   if (workspaceId) headers.set('x-workspace-id', workspaceId);
-  const res = await fetch(`${API_URL}${path}`, { headers, credentials: 'include' });
+  const res = await fetch(`${apiUrl()}${path}`, { headers, credentials: 'include' });
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as {
       error?: { code: string; message: string };

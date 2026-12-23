@@ -31,6 +31,13 @@ afterEach(() => {
 });
 
 describe('proxy', () => {
+  it('answers health probes on any host', async () => {
+    const proxy = await load('app.example.test');
+    for (const host of ['app.example.test', '127.0.0.1', 'videos.acme.test'])
+      expect((await proxy(req('/healthz', host))).status).toBe(200);
+    expect((await proxy(req('/login', '127.0.0.1'))).status).toBe(404);
+  });
+
   it('applies each video’s frame-ancestors on the app host', async () => {
     const proxy = await load('app.example.test');
     const res = await proxy(req('/v/acmeVid1', 'app.example.test'));

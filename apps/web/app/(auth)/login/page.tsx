@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api, API_URL, ApiError } from '@/lib/api';
+import { api, apiUrl, ApiError } from '@/lib/api';
 import { useFlags } from '@/lib/flags';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -65,7 +65,7 @@ export default function LoginPage() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'sso_required') {
         const d = err.details as { startUrl?: string } | undefined;
-        setSsoUrl(d?.startUrl?.startsWith(API_URL) ? d.startUrl : null);
+        setSsoUrl(d?.startUrl?.startsWith(apiUrl()) ? d.startUrl : null);
       }
       setError(err instanceof ApiError ? err.message : 'Something went wrong');
     } finally {

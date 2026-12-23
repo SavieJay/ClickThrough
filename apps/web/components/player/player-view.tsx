@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { PlayerManifest } from '@clickthrough/shared';
-import { API_URL } from '@/lib/api';
+import { apiUrl } from '@/lib/api';
 
 export interface PlayerViewProps {
   publicId?: string;
@@ -54,7 +54,7 @@ export function PlayerView(props: PlayerViewProps) {
     void import('@clickthrough/player').then(async ({ createPlayer }) => {
       if (cancelled) return;
       handle = await createPlayer(el, {
-        apiBase: API_URL,
+        apiBase: apiUrl(),
         publicId: p.publicId,
         manifest: p.manifest,
         preview: p.preview,
