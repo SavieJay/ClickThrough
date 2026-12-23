@@ -104,6 +104,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The tests generate their sample upload with ffmpeg on the runner.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pnpm --filter @clickthrough/web exec playwright install --with-deps chromium
 
       - name: End-to-end tests against the stack
