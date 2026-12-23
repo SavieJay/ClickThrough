@@ -72,6 +72,7 @@ All results below are from the final run on this branch.
 | Embeds                                  | Plain HTML host page on another origin: desktop Chromium, Pixel 7 and iPhone 13 emulation                       |
 | Load test                               | No accepted event lost up to ~20,000 simulated viewers; ~1,500 events/s per worker ([LOADTEST.md](LOADTEST.md)) |
 | Seed                                    | 3 ready, published demo videos on an Enterprise workspace                                                       |
+| GitHub Actions                          | CI (lint, format, typecheck, 218 tests, build) and Images (build, stack, E2E, publish) pass on push             |
 | `docker compose config`, actionlint     | Valid (dev and production compose, both workflows); Caddyfile validated with Caddy 2.10.2                       |
 
 The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.spec.ts`,
@@ -92,9 +93,11 @@ tested against local stand-ins that speak the real protocol:
 - **Docker:** images were pulled through Google's Docker Hub mirror (Docker Hub itself answers
   429 here) and built through this machine's proxy, so both compose files ran with real
   containers. The [Images workflow](../.github/workflows/images.yml) repeats that on GitHub's
-  runners for every pull request, and passes there (all three images build from the unmodified
-  Dockerfiles, the stack comes up healthy, 7/7 core specs pass). Its publish step runs only on
-  pushes to `main`, which this repository doesn't have yet, so publishing hasn't run.
+  runners on every push to this branch and every pull request, and passes there: all three images
+  build from the unmodified Dockerfiles, the stack comes up healthy, and 7/7 core specs pass. It
+  then publishes the tested images to GitHub Container Registry (public; anonymous access
+  checked). Pulling their layers from this sandbox is blocked by its network policy, so a full
+  pull-and-run of the published images has only happened on GitHub's runners, before pushing.
 - **Real Safari/WebKit and real phones:** only Chromium is installed; phones were emulated
   (viewport, touch, user agent). iOS Safari plays HLS natively rather than through hls.js, so it
   deserves a check on a device.
