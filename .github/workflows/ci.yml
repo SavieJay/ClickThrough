@@ -38,7 +38,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # ffmpeg for the media tests, xmllint (libxml2-utils) for the LMS package tests.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libxml2-utils
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @clickthrough/api db:generate
       - run: pnpm lint
