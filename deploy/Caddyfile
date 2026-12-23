@@ -7,7 +7,9 @@
 #                        only verified domains ever get one.
 #
 # Caddy obtains and renews certificates automatically (no account email is needed).
+# CADDY_GLOBAL_OPTIONS adds global options; CI sets it to `local_certs` (Caddy's own CA).
 {
+	{$CADDY_GLOBAL_OPTIONS}
 	on_demand_tls {
 		ask http://api:4000/v1/public/custom-domains/check
 	}

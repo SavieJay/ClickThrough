@@ -1,0 +1,137 @@
+# Builds the production images, starts deploy/compose.prod.yml from them (Caddy, web, API,
+# worker, Postgres, Redis), runs the core end-to-end tests through Caddy over HTTPS and, on main,
+# publishes the tested images to GitHub Container Registry.
+name: Images
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ github.sha }}
+      COMPOSE: docker compose -f deploy/compose.prod.yml --env-file deploy/ci.env
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/clickthrough" >> "$GITHUB_ENV"
+          # Throwaway values for this run only.
+          {
+            echo "APP_DOMAIN=app.clickthrough.test"
+            echo "API_DOMAIN=api.clickthrough.test"
+            echo "MASTER_KEY=$(openssl rand -base64 32)"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "CADDY_GLOBAL_OPTIONS=local_certs"
+          } > deploy/ci.env
+          echo "127.0.0.1 app.clickthrough.test api.clickthrough.test" | sudo tee -a /etc/hosts
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: api
+          load: true
+          tags: ${{ env.IMAGE_PREFIX }}-api:${{ env.VERSION }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: worker
+          load: true
+          tags: ${{ env.IMAGE_PREFIX }}-worker:${{ env.VERSION }}
+          cache-from: |
+            type=gha,scope=api
+            type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
+
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE_PREFIX }}-web:${{ env.VERSION }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Image sizes
+        run: docker image ls "$IMAGE_PREFIX-*" --format '{{.Repository}}:{{.Tag}} {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Start the production stack
+        run: |
+          $COMPOSE up -d --no-build
+          for i in $(seq 1 60); do
+            if curl -skf https://api.clickthrough.test/readyz >/dev/null \
+              && curl -skf -o /dev/null https://app.clickthrough.test/login; then
+              echo "Stack is up"; $COMPOSE ps; exit 0
+            fi
+            sleep 5
+          done
+          echo "Stack did not become ready"; $COMPOSE ps; exit 1
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @clickthrough/web exec playwright install --with-deps chromium
+
+      - name: End-to-end tests against the stack
+        env:
+          E2E_BASE_URL: https://app.clickthrough.test
+          NEXT_PUBLIC_API_URL: https://api.clickthrough.test
+        run: >
+          pnpm --filter @clickthrough/web exec playwright test --trace off
+          e2e/auth.spec.ts e2e/library.spec.ts e2e/editor.spec.ts e2e/player.spec.ts
+          e2e/reporting.spec.ts e2e/embed-host.spec.ts
+
+      - name: Service logs
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 300
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: apps/web/test-results
+          retention-days: 7
+
+      - name: Publish images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for svc in api worker web; do
+            img="$IMAGE_PREFIX-$svc"
+            docker tag "$img:$VERSION" "$img:main"
+            docker push "$img:$VERSION"
+            docker push "$img:main"
+          done
+
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v

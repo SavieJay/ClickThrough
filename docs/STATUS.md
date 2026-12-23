@@ -2,12 +2,14 @@
 
 All eight phases in [PLAN.md](PLAN.md) are built, tested and committed. This report covers what
 exists, how it was verified, which parts are adapters or stubs, and what is left. Design choices
-and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D59).
+and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D61).
 
 Since the build phases: billing and SSO are feature-flagged off by default with full access for
 every workspace (D57); the core flow, embeds and phone-sized players were walked through and fixed
 (see [Post-build fixes](#post-build-fixes)); event ingestion was load-tested
-([LOADTEST.md](LOADTEST.md)); and a basic production deployment was added ([DEPLOY.md](DEPLOY.md)).
+([LOADTEST.md](LOADTEST.md)); a basic production deployment was added ([DEPLOY.md](DEPLOY.md));
+and the images were slimmed, made domain-independent and given a CI workflow that tests them
+before publishing (D61).
 
 ## Run it
 
@@ -61,14 +63,16 @@ All results below are from the final run on this branch.
 | Check                                   | Result                                                                                                          |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `pnpm lint`, `pnpm typecheck`, Prettier | Clean                                                                                                           |
-| `pnpm test`                             | 215 tests pass: API 130 (21 files, real Postgres + Redis), shared 63, player 17, Zapier app 3, web 3 (proxy)    |
+| `pnpm test`                             | 218 tests pass: API 131 (21 files, real Postgres + Redis), shared 63, player 17, Zapier app 3, web 4 (proxy)    |
 | `pnpm -r build`                         | API (tsup), player bundle and Next.js production build succeed                                                  |
 | Playwright E2E (`pnpm dev`)             | 9 pass, 1 skipped (enterprise: needs both flags on), with axe (WCAG 2 A/AA) on the key pages of each flow       |
-| Playwright E2E (production stack)       | 7/7 core specs pass against production builds behind Caddy over HTTPS (`E2E_BASE_URL`)                          |
+| `docker compose --profile app up`       | All containers healthy; full E2E suite passes against it (9 pass, 1 skipped)                                    |
+| `deploy/compose.prod.yml` up            | Built images, Caddy (local CA), migrations, all services healthy; 7/7 core E2E specs pass over HTTPS            |
+| Images                                  | Web 291 MB, API 641 MB, worker 1,083 MB on disk (were 1,047 and 1,218); unprivileged, read-only app files       |
 | Embeds                                  | Plain HTML host page on another origin: desktop Chromium, Pixel 7 and iPhone 13 emulation                       |
 | Load test                               | No accepted event lost up to ~20,000 simulated viewers; ~1,500 events/s per worker ([LOADTEST.md](LOADTEST.md)) |
 | Seed                                    | 3 ready, published demo videos on an Enterprise workspace                                                       |
-| `docker compose config`                 | Valid (dev and `deploy/compose.prod.yml`); Caddyfile validated with Caddy 2.10.2                                |
+| `docker compose config`, actionlint     | Valid (dev and production compose, both workflows); Caddyfile validated with Caddy 2.10.2                       |
 
 The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.spec.ts`,
 `editor.spec.ts`):
@@ -82,15 +86,13 @@ The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.s
 
 ### What could not be verified here
 
-The build environment has no Docker daemon and no access to most third-party hosts. Where that
-mattered, the code was tested against local stand-ins that speak the real protocol:
+The build environment has no access to most third-party hosts. Where that mattered, the code was
+tested against local stand-ins that speak the real protocol:
 
-- **`docker compose up`:** a Docker daemon now starts here, but no image can be pulled: Docker Hub
-  answers 429 (rate limit) and its mirrors are blocked by the network policy. Instead, each
-  Dockerfile's steps were replayed in a clean clone (filtered install, build, start command), and
-  the production topology ran natively behind Caddy with the E2E suite passing against it.
-  Postgres and Redis ran natively. Building and starting the images is the first thing to check on
-  a machine with Docker Hub access.
+- **Docker:** images were pulled through Google's Docker Hub mirror (Docker Hub itself answers
+  429 here) and built through this machine's proxy, so both compose files ran with real
+  containers. The [Images workflow](../.github/workflows/images.yml) repeats that on GitHub's
+  runners for every pull request; its first run there is still to come.
 - **Real Safari/WebKit and real phones:** only Chromium is installed; phones were emulated
   (viewport, touch, user agent). iOS Safari plays HLS natively rather than through hls.js, so it
   deserves a check on a device.
@@ -127,6 +129,11 @@ ingestion and rehearsing the deployment:
 | Production could boot with the published development `MASTER_KEY`                                                                                         | Refused at start-up                                                        |
 | Signup promised a trial with billing off; timeline showed raw event names; branch graph didn't fit new scenes; Next.js dev badge covered embedded players | Copy follows the flag; labels; re-fit; badge off                           |
 | No HSTS on the app domain                                                                                                                                 | Set at the Caddy edge for every site                                       |
+| Production compose never started: empty optional settings (`S3_ENDPOINT=""`) failed the API's config check                                                | Empty settings count as unset                                              |
+| Web healthcheck hit `/login`, which a custom-domain host answers with 404                                                                                 | `/healthz` answers on every host                                           |
+| A slim API image would have shipped Prisma's OpenSSL 1.1 engine (no OpenSSL to detect while installing)                                                   | Stages that generate the client install OpenSSL first                      |
+| Development-mode containers asked for the dev-only log formatter                                                                                          | Pretty logs only when it's installed                                       |
+| The web image had the API URL compiled in, so a published image fit only one domain                                                                       | `API_PUBLIC_URL` is read at runtime                                        |
 
 ## Adapters and stubs (all clearly labelled)
 
@@ -154,4 +161,4 @@ ingestion and rehearsing the deployment:
 - **Zapier:** publishing the app (`zapier push`) needs a Zapier account.
 - **Prisma** stays on v6 (D7). Upgrading to v7 is a separate task.
 - **Demo videos** stream a public sample HLS file, so the seeded demo needs internet access.
-- **Images** include development dependencies; a slimmer runtime stage would cut their size.
+- **Worker image** is about 1.1 GB, mostly Debian's ffmpeg (kept for its security updates, D61).

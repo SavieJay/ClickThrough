@@ -46,8 +46,13 @@ Edit `deploy/.env`:
 | `MAIL_DRIVER`, `SMTP_URL`, `MAIL_FROM` | Set `MAIL_DRIVER=smtp` to send invitations and password resets.                                                                                                              |
 | `ANTHROPIC_API_KEY`                    | Optional. Genie works offline without it.                                                                                                                                    |
 | `BILLING_ENABLED`, `SSO_ENABLED`       | Off by default: every workspace has every feature (D57).                                                                                                                     |
+| `IMAGE_PREFIX`, `VERSION`              | Which images to run. Keep the defaults to build on the server; see [Published images](#published-images).                                                                    |
+
+The domains are read when the containers start, so changing them needs a restart, not a rebuild.
 
 ## 3. Start
+
+Build the images on the server and start:
 
 ```bash
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
@@ -55,12 +60,39 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env ps
 ```
 
 Start-up order: Postgres and Redis become healthy, `migrate` applies database migrations and
-exits, then the API and worker start, and Caddy starts once the API is healthy. Open
-`https://app.example.com/signup` to create the first account.
+exits, then the API and worker start, and Caddy starts once the API and web app are healthy.
+Open `https://app.example.com/signup` to create the first account.
 
-To load the demo workspace (3 videos, demo@clickthrough.dev / demo-password-123), run
-`docker compose -f deploy/compose.prod.yml --env-file deploy/.env run --rm migrate sh -c "cd apps/api && npx tsx prisma/seed.ts"`.
-Skip this on a real install.
+To load the demo workspace (3 videos, demo@clickthrough.dev / demo-password-123), use the
+`tools` service, which has the full toolchain and isn't started by `up`. Skip this on a real
+install; the demo videos stream from a public sample site.
+
+```bash
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env run --rm tools npx tsx prisma/seed.ts
+```
+
+### Published images
+
+The [Images workflow](../.github/workflows/images.yml) builds the three images on every pull
+request, starts this exact stack from them and runs the end-to-end tests through Caddy. On
+`main` it then publishes the tested images to GitHub Container Registry, tagged with the commit
+SHA and `main`:
+
+- `ghcr.io/<github-owner>/clickthrough-api` (API, and migrations)
+- `ghcr.io/<github-owner>/clickthrough-worker` (background jobs, with ffmpeg)
+- `ghcr.io/<github-owner>/clickthrough-web`
+
+The images don't depend on your domains, so one build serves any install. To run them instead
+of building, set `IMAGE_PREFIX=ghcr.io/<github-owner>/clickthrough` (lowercase) and `VERSION`
+to a commit SHA in `deploy/.env`, then:
+
+```bash
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env pull
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --no-build
+```
+
+Packages of a private repository are private: first run `docker login ghcr.io` with a GitHub
+token that has the `read:packages` scope.
 
 ## Health and logs
 
@@ -68,6 +100,7 @@ Skip this on a real install.
 | --------------------------- | --------------------------------------------------------- |
 | API alive                   | `https://api.example.com/healthz`                         |
 | API ready (database, Redis) | `https://api.example.com/readyz`                          |
+| Web app                     | `https://app.example.com/healthz`                         |
 | Worker                      | `http://worker:4001/healthz` (inside the Compose network) |
 
 All services log JSON to stdout: `docker compose -f deploy/compose.prod.yml logs -f api worker`.
@@ -75,14 +108,19 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` on the API to export traces.
 
 ## Upgrades and rollbacks
 
+Building on the server:
+
 ```bash
 git pull
 VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 ```
 
-Images are tagged with `VERSION`, so a rollback is
-`VERSION=<previous> docker compose ... up -d` without `--build`. Migrations only move forward;
-before an upgrade that includes migrations, take a database backup.
+With published images, set `VERSION` in `deploy/.env` to the new commit SHA, then `pull` and
+`up -d --no-build` as above.
+
+Images are tagged with `VERSION`, so a rollback is the previous `VERSION` with `up -d --no-build`.
+Migrations only move forward; before an upgrade that includes migrations, take a database
+backup.
 
 ## Backups
 
@@ -125,4 +163,5 @@ Postgres's `max_connections` (100 by default).
 
 - No zero-downtime deploys: containers restart in place (a few seconds of errors).
 - No off-site backups or monitoring alerts. Add them with your host's tooling.
-- The images include development dependencies (simpler builds, larger images).
+- Image sizes on disk: web about 290 MB, API about 640 MB, worker about 1.1 GB. Most of the
+  worker is Debian's ffmpeg, kept over a static build so security fixes arrive with each rebuild.

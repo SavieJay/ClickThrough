@@ -624,3 +624,19 @@ now trusts a fixed number of proxy hops (`TRUST_PROXY_HOPS`, default 1) instead 
 limits. In production the API refuses to start with the development `MASTER_KEY` from
 `.env.example`. Kubernetes manifests and zero-downtime deploys are left for later; DEPLOY.md says
 what to change as traffic grows.
+
+### D61. Slim, domain-independent images, tested in CI before they're published
+
+The runtime images now hold only what they run. The web image uses Next.js standalone output
+(traced server files, static assets and `public/`), switched on by `NEXT_OUTPUT=standalone`
+inside the Docker build so local `next start` is unchanged. The API Dockerfile has three
+targets: `api` (production dependencies, the bundle and the Prisma CLI, so it also runs
+`migrate`), `worker` (the same plus ffmpeg) and `build` (the full toolchain, used by the
+`tools` service for seeding and maintenance). Debian's ffmpeg is kept over smaller static builds:
+it parses untrusted uploads, and Debian's packages get security fixes with every rebuild. The
+browser's API URL is runtime configuration (`API_PUBLIC_URL`, passed to the page in a `<meta>`
+tag and used for the CSP), so one image serves any domain; `NEXT_PUBLIC_API_URL` remains the
+build-time fallback for local development. `.github/workflows/images.yml` builds the images,
+starts `deploy/compose.prod.yml` from them with Caddy's local CA (`CADDY_GLOBAL_OPTIONS`), runs
+the core end-to-end tests through Caddy and, on `main` only, publishes them to GitHub Container
+Registry tagged with the commit SHA and `main`.

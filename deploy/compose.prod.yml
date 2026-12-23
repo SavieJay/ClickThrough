@@ -3,6 +3,10 @@
 #   cp deploy/.env.example deploy/.env      # then fill it in
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 #
+# Or run published images instead of building: set IMAGE_PREFIX and VERSION in deploy/.env, then
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env pull
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --no-build
+#
 # See docs/DEPLOY.md for DNS, backups, upgrades and scaling.
 name: clickthrough-prod
 
@@ -40,13 +44,14 @@ services:
     environment:
       APP_DOMAIN: ${APP_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}
+      CADDY_GLOBAL_OPTIONS: ${CADDY_GLOBAL_OPTIONS:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       api: { condition: service_healthy }
-      web: { condition: service_started }
+      web: { condition: service_healthy }
 
   postgres:
     image: pgvector/pgvector:pg16
@@ -74,17 +79,16 @@ services:
 
   # One-shot: apply database migrations, then exit. API and worker start after it succeeds.
   migrate:
-    build: { context: .., dockerfile: apps/api/Dockerfile }
-    image: clickthrough-api:${VERSION:-latest}
-    command: ['sh', '-c', 'cd apps/api && npx prisma migrate deploy']
+    build: { context: .., dockerfile: apps/api/Dockerfile, target: api }
+    image: ${IMAGE_PREFIX:-clickthrough}-api:${VERSION:-latest}
+    command: ['prisma', 'migrate', 'deploy']
     environment: *api-env
     depends_on:
       postgres: { condition: service_healthy }
 
   api:
-    image: clickthrough-api:${VERSION:-latest}
+    image: ${IMAGE_PREFIX:-clickthrough}-api:${VERSION:-latest}
     restart: unless-stopped
-    command: ['node', 'apps/api/dist/server.js']
     environment: *api-env
     volumes: [media:/data/storage]
     depends_on:
@@ -103,9 +107,9 @@ services:
       retries: 6
 
   worker:
-    image: clickthrough-api:${VERSION:-latest}
+    build: { context: .., dockerfile: apps/api/Dockerfile, target: worker }
+    image: ${IMAGE_PREFIX:-clickthrough}-worker:${VERSION:-latest}
     restart: unless-stopped
-    command: ['node', 'apps/api/dist/worker.js']
     environment: *api-env
     volumes: [media:/data/storage]
     depends_on:
@@ -124,19 +128,30 @@ services:
       retries: 4
 
   web:
-    build:
-      context: ..
-      dockerfile: apps/web/Dockerfile
-      args:
-        # Inlined into the browser bundle at build time: rebuild after changing API_DOMAIN.
-        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
-    image: clickthrough-web:${VERSION:-latest}
+    build: { context: .., dockerfile: apps/web/Dockerfile }
+    image: ${IMAGE_PREFIX:-clickthrough}-web:${VERSION:-latest}
     restart: unless-stopped
     environment:
+      # The URL browsers use for the API. Read at runtime, so one image serves any domain.
+      API_PUBLIC_URL: https://${API_DOMAIN}
       # Requests for any other host are treated as custom player domains.
       APP_HOSTS: ${APP_DOMAIN}
       # Server-side calls from the web app go straight to the API container.
       API_INTERNAL_URL: http://api:4000
+
+  # One-off maintenance with the full toolchain (not started by `up`), for example:
+  #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env run --rm tools npx tsx prisma/seed.ts
+  tools:
+    profiles: [tools]
+    build: { context: .., dockerfile: apps/api/Dockerfile, target: build }
+    # Built from this checkout (never pulled), layers cached after the first run.
+    image: clickthrough-tools:local
+    pull_policy: build
+    working_dir: /repo/apps/api
+    environment: *api-env
+    volumes: [media:/data/storage]
+    depends_on:
+      postgres: { condition: service_healthy }
 
 volumes:
   pgdata:

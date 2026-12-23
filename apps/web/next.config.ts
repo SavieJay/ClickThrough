@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 // Content-Security-Policy is set per request in proxy.ts (nonce-based; player pages also get
@@ -6,6 +7,10 @@ const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@clickthrough/shared', '@clickthrough/player'],
   poweredByHeader: false,
+  // The Docker image sets NEXT_OUTPUT=standalone: the build then traces only the files the server
+  // needs (from the monorepo root), instead of shipping every workspace dependency.
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+  outputFileTracingRoot: path.join(__dirname, '../..'),
   // The dev badge also renders inside player embeds and covers their controls.
   devIndicators: false,
   async headers() {

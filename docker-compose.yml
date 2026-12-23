@@ -40,7 +40,9 @@ services:
       retries: 10
 
   api:
-    build: { context: ., dockerfile: apps/api/Dockerfile }
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: api }
+    # Applies migrations, then starts. (Production uses a separate one-shot migrate service.)
+    command: ['sh', '-c', 'prisma migrate deploy && node dist/server.js']
     environment: *app-env
     ports: ['4000:4000']
     volumes: [media:/data/storage]
@@ -62,8 +64,7 @@ services:
     profiles: [app]
 
   worker:
-    build: { context: ., dockerfile: apps/api/Dockerfile }
-    command: ['node', 'apps/api/dist/worker.js']
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: worker }
     environment: *app-env
     volumes: [media:/data/storage]
     depends_on:
@@ -71,12 +72,10 @@ services:
     profiles: [app]
 
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      # Inlined into the browser bundle at build time.
-      args: { NEXT_PUBLIC_API_URL: 'http://localhost:4000' }
+    build: { context: ., dockerfile: apps/web/Dockerfile }
     environment:
+      # The URL browsers use for the API (runtime setting; the image is domain-independent).
+      API_PUBLIC_URL: http://localhost:4000
       # Server-side calls (embed policies, custom domains) go to the API container.
       API_INTERNAL_URL: http://api:4000
     ports: ['3000:3000']
