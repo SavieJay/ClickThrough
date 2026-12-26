@@ -5,7 +5,12 @@
  */
 import { boxAt, type Box } from '@clickthrough/shared/keyframes';
 import { evaluate, emptyFacts, type RuleFacts } from '@clickthrough/shared/rules-engine';
-import type { Interaction, PlayerManifest, RuleAction } from '@clickthrough/shared';
+import type {
+  Interaction,
+  PlayerManifest,
+  RuleAction,
+  VariableAssignment,
+} from '@clickthrough/shared';
 
 export type Scene = PlayerManifest['scenes'][number];
 export type Edge = PlayerManifest['edges'][number];
@@ -19,6 +24,18 @@ export type Navigation =
 const QUESTION = (t: string) => t.startsWith('question.');
 const BLOCKING = new Set(['form', 'gate', 'calendar', 'quiz.result']);
 export const isBlockingType = (t: string) => QUESTION(t) || BLOCKING.has(t);
+
+export type Device = 'desktop' | 'mobile';
+
+export interface TickResult {
+  /** An element whose start was reached and wants the video paused. */
+  pauseOn: Interaction | null;
+  navigate: Navigation;
+  /** A button whose end was reached unclicked: pause and keep it on screen until clicked. */
+  holdOn?: Interaction | null;
+}
+
+const VAR_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
 export interface ResponseRecord {
   answer: Record<string, unknown>;
@@ -36,18 +53,27 @@ export class Runtime {
   readonly dismissed = new Set<string>();
   /** Interactions already paused on / rule-fired in this pass, keyed by id. */
   private triggered = new Set<string>();
+  /** Buttons whose end-time pause was already considered in this pass. */
+  private endTriggered = new Set<string>();
+  /** Buttons held on screen past their end time, waiting for a click. */
+  readonly held = new Set<string>();
   private firedRules = new Set<string>();
   private lastTime = 0;
   /** Null until the server reports a graded score (no graded questions answered yet). */
   scorePercent: number | null = null;
 
+  readonly device: Device;
+
   constructor(
     readonly m: PlayerManifest,
     params: Record<string, string> = {},
+    opts: { device?: Device } = {},
   ) {
+    this.device = opts.device ?? 'desktop';
     this.facts = emptyFacts();
     this.facts.params = params;
     this.facts.viewer = viewerFacts(m.viewer, params);
+    for (const v of m.settings.variables ?? []) this.facts.variables[v.name] = v.initial;
     this.scene = m.scenes.find((s) => s.isStart) ?? null;
     if (this.scene) this.facts.visited.push(this.scene.id);
   }
@@ -76,7 +102,11 @@ export class Runtime {
       this.scene = s;
       if (!this.facts.visited.includes(s.id)) this.facts.visited.push(s.id);
       // Re-entering a scene re-arms its pauses.
-      for (const it of this.m.interactions) if (it.sceneId === s.id) this.triggered.delete(it.id);
+      for (const it of this.m.interactions)
+        if (it.sceneId === s.id) {
+          this.triggered.delete(it.id);
+          this.endTriggered.delete(it.id);
+        }
     }
     return s;
   }
@@ -100,6 +130,12 @@ export class Runtime {
     return action && action.type !== 'show' && action.type !== 'hide' ? action : null;
   }
 
+  /** Buttons can be limited to desktop or mobile viewers. */
+  deviceOk(it: Interaction): boolean {
+    const d = (it.config as { devices?: string }).devices;
+    return !d || d === 'all' || d === this.device;
+  }
+
   inScene(it: Interaction): boolean {
     if (!it.sceneId || !this.m.scenes.length) return true;
     return this.scene?.id === it.sceneId;
@@ -109,10 +145,10 @@ export class Runtime {
     return this.m.interactions
       .filter(
         (it) =>
-          t >= it.startTime &&
-          t <= it.endTime + 0.05 &&
+          (this.held.has(it.id) || (t >= it.startTime && t <= it.endTime + 0.05)) &&
           this.inScene(it) &&
           !this.dismissed.has(it.id) &&
+          this.deviceOk(it) &&
           this.conditionVisible(it),
       )
       .sort((a, b) => a.zIndex - b.zIndex);
@@ -128,7 +164,7 @@ export class Runtime {
    * Advance the playhead during normal playback. Returns what the UI must do:
    * elements to pause on, rule navigations, or the end of a scene.
    */
-  tick(t: number): { pauseOn: Interaction | null; navigate: Navigation } {
+  tick(t: number): TickResult {
     const from = this.lastTime;
     this.lastTime = t;
     if (t > this.furthest && t - this.furthest < 3) this.furthest = t;
@@ -150,8 +186,31 @@ export class Runtime {
         this.triggered.add(it.id);
         const action = this.conditionAction(it);
         if (action) return { pauseOn: null, navigate: this.actionNav(action) };
-        if (it.pauseVideo && this.conditionVisible(it) && !this.dismissed.has(it.id))
+        if (
+          it.pauseVideo &&
+          this.deviceOk(it) &&
+          this.conditionVisible(it) &&
+          !this.dismissed.has(it.id)
+        )
           return { pauseOn: it, navigate: null };
+      }
+    }
+
+    // Buttons that pause at their end time until the viewer clicks them.
+    for (const it of this.m.interactions) {
+      if (!(it.config as { pauseAtEnd?: boolean }).pauseAtEnd) continue;
+      if (this.endTriggered.has(it.id) || !this.inScene(it)) continue;
+      if (it.endTime > from - 0.01 && it.endTime <= t) {
+        this.endTriggered.add(it.id);
+        if (
+          !this.facts.clicked[it.id] &&
+          !this.dismissed.has(it.id) &&
+          this.deviceOk(it) &&
+          this.conditionVisible(it)
+        ) {
+          this.held.add(it.id);
+          return { pauseOn: null, navigate: null, holdOn: it };
+        }
       }
     }
 
@@ -170,9 +229,12 @@ export class Runtime {
   /** Called after any seek so pauses before the new position don't fire later. */
   seeked(t: number) {
     this.lastTime = t;
+    this.held.clear();
     for (const it of this.m.interactions) {
       if (it.startTime < t - 0.01) this.triggered.add(it.id);
       else this.triggered.delete(it.id);
+      if (it.endTime < t - 0.01) this.endTriggered.add(it.id);
+      else this.endTriggered.delete(it.id);
     }
   }
 
@@ -215,6 +277,54 @@ export class Runtime {
 
   click(it: Interaction) {
     this.facts.clicked[it.id] = true;
+    this.held.delete(it.id);
+  }
+
+  get variables(): Record<string, unknown> {
+    return this.facts.variables;
+  }
+
+  /** Apply a click's variable changes. `render` fills merge tags in set values. */
+  assign(list: VariableAssignment[] = [], render: (s: string) => string = (s) => s) {
+    const vars = this.facts.variables;
+    for (const a of list) {
+      if (!VAR_NAME.test(a.name)) continue;
+      if (a.mode === 'copy') {
+        vars[a.name] =
+          VAR_NAME.test(a.value) && Object.prototype.hasOwnProperty.call(vars, a.value)
+            ? vars[a.value]
+            : '';
+      } else if (a.mode === 'add') {
+        const current = Number(vars[a.name]);
+        const amount = a.value.trim() === '' ? 1 : Number(a.value);
+        vars[a.name] =
+          (Number.isFinite(current) ? current : 0) + (Number.isFinite(amount) ? amount : 1);
+      } else vars[a.name] = render(a.value);
+    }
+  }
+
+  /** Store values returned by the server (API request action). Only scalars are kept. */
+  setVariables(values: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(values)) {
+      if (!VAR_NAME.test(k)) continue;
+      this.facts.variables[k] =
+        typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+          ? v
+          : v === null || v === undefined
+            ? ''
+            : JSON.stringify(v).slice(0, 500);
+    }
+  }
+
+  /** Progress-bar markers requested by buttons in the current scene. */
+  markers(): { time: number; label: string }[] {
+    return this.m.interactions
+      .filter((it) => (it.config as { marker?: boolean }).marker)
+      .filter((it) => this.inScene(it) && this.deviceOk(it))
+      .map((it) => ({
+        time: it.startTime,
+        label: it.title || String((it.config as { label?: string }).label ?? ''),
+      }));
   }
 
   setScore(percent: number | null) {

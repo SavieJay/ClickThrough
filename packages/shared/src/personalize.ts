@@ -10,10 +10,12 @@ export interface MergeContext {
   account?: Record<string, unknown>;
   param?: Record<string, unknown>;
   video?: Record<string, unknown>;
+  /** Session variables. */
+  var?: Record<string, unknown>;
 }
 
 const TAG = /\{\{\s*([a-z]+)\.([A-Za-z0-9_.]{1,100})\s*(?:\|\s*([^}]{0,200}?))?\s*\}\}/g;
-const ROOTS = new Set(['viewer', 'account', 'param', 'video']);
+const ROOTS = new Set(['viewer', 'account', 'param', 'video', 'var']);
 
 export function renderMergeTags(template: string, ctx: MergeContext): string {
   return template.replace(TAG, (whole, root: string, path: string, fallback?: string) => {

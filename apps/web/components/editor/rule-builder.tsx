@@ -46,6 +46,7 @@ function LeafEditor({
 }) {
   const interactions = useEditor((s) => s.doc.interactions);
   const scenes = useEditor((s) => s.doc.scenes);
+  const variables = useEditor((s) => s.doc.settings.variables ?? []);
   const questions = interactions.filter((i) => i.type.startsWith('question.'));
   const clickables = interactions.filter((i) => i.type === 'button' || i.type === 'hotspot');
   const setFact = (fact: Leaf['fact']) => {
@@ -58,6 +59,7 @@ function LeafEditor({
       param: { fact: 'param', path: 'utm_source', op: 'eq', value: '' },
       score: { fact: 'score', op: 'gte', value: 70 },
       visited: { fact: 'visited', sceneId: scenes[0]?.id ?? '', op: 'eq', value: true },
+      variable: { fact: 'variable', name: variables[0]?.name ?? 'x', op: 'eq', value: '' },
     };
     onChange(defaults[fact]);
   };
@@ -84,7 +86,25 @@ function LeafEditor({
         <option value="param">URL parameter</option>
         <option value="score">Score</option>
         <option value="visited">Visited scene</option>
+        <option value="variable">Variable</option>
       </select>
+      {leaf.fact === 'variable' && (
+        <select
+          aria-label="Variable"
+          className={sel}
+          value={leaf.name}
+          onChange={(e) => onChange({ ...leaf, name: e.target.value })}
+        >
+          {!variables.some((v) => v.name === leaf.name) && (
+            <option value={leaf.name}>{leaf.name} (not declared)</option>
+          )}
+          {variables.map((v) => (
+            <option key={v.name} value={v.name}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+      )}
       {'interactionId' in leaf && (
         <select
           aria-label="Element"
@@ -126,6 +146,7 @@ function LeafEditor({
       {(leaf.fact === 'answer' ||
         leaf.fact === 'viewer' ||
         leaf.fact === 'param' ||
+        leaf.fact === 'variable' ||
         leaf.fact === 'score') && (
         <select
           aria-label="Operator"
@@ -154,7 +175,10 @@ function LeafEditor({
         </select>
       )}
       {needsValue &&
-        (leaf.fact === 'answer' || leaf.fact === 'viewer' || leaf.fact === 'param') &&
+        (leaf.fact === 'answer' ||
+          leaf.fact === 'viewer' ||
+          leaf.fact === 'param' ||
+          leaf.fact === 'variable') &&
         (mcOptions ? (
           <select
             aria-label="Value"
@@ -202,9 +226,12 @@ function LeafEditor({
 export function ConditionEditor({
   value,
   onChange,
+  newLeaf = () => ({ fact: 'score', op: 'gte', value: 50 }),
 }: {
   value: Condition | undefined;
   onChange: (c: Condition) => void;
+  /** The condition added by "Add condition". */
+  newLeaf?: () => Leaf;
 }) {
   const group = asGroup(value);
   const mode = 'all' in group ? 'all' : 'any';
@@ -248,7 +275,7 @@ export function ConditionEditor({
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => emit(mode, [...items, { fact: 'score', op: 'gte', value: 50 }])}
+        onClick={() => emit(mode, [...items, newLeaf()])}
       >
         <Plus className="h-3.5 w-3.5" /> Add condition
       </Button>

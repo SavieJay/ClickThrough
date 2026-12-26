@@ -241,4 +241,74 @@ describe('Runtime', () => {
     expect(rt.missingRequired()).toEqual([]);
     expect(rt.boxOf(hs, 5)).toMatchObject({ x: 25, y: 10 });
   });
+
+  it('holds a button at its end time until it is clicked', () => {
+    const b = defaultInteraction('button', 2, id);
+    b.endTime = 6;
+    (b.config as { pauseAtEnd: boolean }).pauseAtEnd = true;
+    const rt = new Runtime(manifest({ interactions: [b] }));
+    let hold = null;
+    for (let t = 0; t <= 8 && !hold; t += 0.25) hold = rt.tick(t).holdOn ?? null;
+    expect(hold?.id).toBe(b.id);
+    // Still on screen after its end time while held.
+    expect(rt.visibleAt(6.5).map((i) => i.id)).toEqual([b.id]);
+    rt.click(b);
+    expect(rt.visibleAt(6.5)).toEqual([]);
+    // A clicked button doesn't hold again after a replay.
+    rt.seeked(0);
+    let again = null;
+    for (let t = 0; t <= 8; t += 0.25) again ??= rt.tick(t).holdOn ?? null;
+    expect(again).toBeNull();
+  });
+
+  it('shows device-limited buttons only on that kind of device', () => {
+    const b = defaultInteraction('button', 0, id);
+    (b.config as { devices: string }).devices = 'mobile';
+    b.pauseVideo = true;
+    const desk = new Runtime(manifest({ interactions: [b] }), {}, { device: 'desktop' });
+    const phone = new Runtime(manifest({ interactions: [b] }), {}, { device: 'mobile' });
+    expect(desk.visibleAt(1)).toEqual([]);
+    expect(phone.visibleAt(1).map((i) => i.id)).toEqual([b.id]);
+    expect(play(desk, 0, 3)).toEqual([]);
+    expect(play(phone, 0, 3)[0]?.pauseOn?.id).toBe(b.id);
+  });
+
+  it('sets, copies and adds to variables, and conditions read them', () => {
+    const b = defaultInteraction('button', 0, id);
+    b.conditions = {
+      when: { fact: 'variable', name: 'count', op: 'gte', value: 2 },
+      then: { type: 'show' },
+      otherwise: { type: 'hide' },
+    };
+    const rt = new Runtime(
+      manifest({
+        interactions: [b],
+        settings: { variables: [{ name: 'count', initial: '0' }, { name: 'tier' }] },
+      }),
+    );
+    expect(rt.variables).toEqual({ count: '0', tier: '' });
+    expect(rt.visibleAt(1)).toEqual([]);
+    rt.assign(
+      [
+        { name: 'count', mode: 'add', value: '' },
+        { name: 'count', mode: 'add', value: '1' },
+        { name: 'tier', mode: 'set', value: 'Hi {{x}}' },
+        { name: 'copy', mode: 'copy', value: 'count' },
+      ],
+      (s) => s.replace('{{x}}', 'there'),
+    );
+    expect(rt.variables).toEqual({ count: 2, tier: 'Hi there', copy: 2 });
+    expect(rt.visibleAt(1).map((i) => i.id)).toEqual([b.id]);
+    rt.setVariables({ plan: { a: 1 }, ok: true, 'Bad-Name': 'x' });
+    expect(rt.variables).toMatchObject({ plan: '{"a":1}', ok: true });
+    expect(rt.variables).not.toHaveProperty('Bad-Name');
+  });
+
+  it('lists progress-bar markers for buttons that ask for one', () => {
+    const b = defaultInteraction('button', 12, id);
+    (b.config as { marker: boolean }).marker = true;
+    b.title = 'Book';
+    const rt = new Runtime(manifest({ interactions: [b, defaultInteraction('button', 3, id)] }));
+    expect(rt.markers()).toEqual([{ time: 12, label: 'Book' }]);
+  });
 });

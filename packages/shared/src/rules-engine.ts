@@ -12,10 +12,20 @@ export interface RuleFacts {
   params: Record<string, string>;
   score: number;
   visited: string[];
+  variables: Record<string, unknown>;
 }
 
 export function emptyFacts(): RuleFacts {
-  return { answers: {}, correct: {}, clicked: {}, viewer: {}, params: {}, score: 0, visited: [] };
+  return {
+    answers: {},
+    correct: {},
+    clicked: {},
+    viewer: {},
+    params: {},
+    score: 0,
+    visited: [],
+    variables: {},
+  };
 }
 
 /** Safe dotted-path lookup: own, non-prototype properties only. */
@@ -127,5 +137,7 @@ function evalNode(cond: Condition, facts: RuleFacts, depth: number): boolean {
       return compare(facts.score, cond.op, cond.value);
     case 'visited':
       return compare(facts.visited.includes(cond.sceneId), cond.op, cond.value);
+    case 'variable':
+      return compare(lookupPath(facts.variables ?? {}, cond.name), cond.op, cond.value);
   }
 }

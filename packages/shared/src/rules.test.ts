@@ -17,10 +17,15 @@ const facts = {
   params: { utm_source: 'newsletter' },
   score: 70,
   visited: ['intro', 'calm'],
+  variables: { tier: 'gold', clicks: 3 },
 };
 
 describe('rules engine', () => {
   it.each<[string, Condition, boolean]>([
+    ['variable eq', { fact: 'variable', name: 'tier', op: 'eq', value: 'Gold' }, true],
+    ['variable gt', { fact: 'variable', name: 'clicks', op: 'gt', value: 2 }, true],
+    ['variable contains', { fact: 'variable', name: 'tier', op: 'contains', value: 'ol' }, true],
+    ['unset variable', { fact: 'variable', name: 'missing', op: 'eq', value: 'x' }, false],
     ['answer eq', { fact: 'answer', interactionId: 'q1', op: 'eq', value: 'b' }, true],
     [
       'answer eq (case-insensitive)',

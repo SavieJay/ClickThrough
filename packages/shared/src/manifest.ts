@@ -45,9 +45,21 @@ export interface PlayerManifest {
   genie: { enabled: boolean; greeting: string | null };
 }
 
-/** Remove answer keys from interaction configs before they leave the server. */
+/**
+ * Remove answer keys and server-only settings from interaction configs before they leave the
+ * server. An "API request" action keeps only the variables it fills: its URL and body may hold
+ * the author's keys and are used by the server alone.
+ */
 export function stripAnswerKeys(it: Interaction): Interaction {
   const cfg = { ...(it.config as Record<string, unknown>) };
+  const action = cfg.action as { type?: string; save?: { variable: string }[] } | undefined;
+  if (action?.type === 'api')
+    cfg.action = {
+      type: 'api',
+      method: 'GET',
+      url: '',
+      save: (action.save ?? []).map((s) => ({ path: '', variable: s.variable })),
+    };
   switch (it.type) {
     case 'question.multiple_choice':
       cfg.options = (cfg.options as { correct?: boolean; feedback?: string }[]).map(

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { videoRuleSchema } from './rules';
-import { safeUrl } from './interactions';
+import { safeUrl, variableDefSchema } from './interactions';
 
 export const chapterSchema = z.object({
   time: z.number().min(0),
@@ -53,7 +53,14 @@ export const videoSettingsSchema = z.object({
   defaultLocale: z.string().max(10).default('en'),
   genie: z
     .object({ enabled: z.boolean().default(false), greeting: z.string().max(300).optional() })
-    .default({}),
+    .default(
+      {},
+    ) /** Session variables that buttons can set and conditions can test ({{var.name}}). */,
+  variables: z
+    .array(variableDefSchema)
+    .max(50)
+    .refine((v) => new Set(v.map((x) => x.name)).size === v.length, 'Variable names must be unique')
+    .default([]),
 });
 export type VideoSettings = z.infer<typeof videoSettingsSchema>;
 export function parseSettings(raw: unknown): VideoSettings {

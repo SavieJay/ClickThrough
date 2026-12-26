@@ -24,7 +24,7 @@ export function ActionEditor({
   const scenes = useEditor((s) => s.doc.scenes);
   const time = useEditor((s) => s.time);
   const switchType = (type: ClickAction['type']) => {
-    const defaults: Record<ClickAction['type'], ClickAction> = {
+    const defaults: Partial<Record<ClickAction['type'], ClickAction>> = {
       link: { type: 'link', url: 'https://', newTab: true },
       jump: { type: 'jump', time: Math.round(time) },
       scene: { type: 'scene', sceneId: scenes[0]?.id ?? '' },
@@ -33,7 +33,7 @@ export function ActionEditor({
       webhook: { type: 'webhook', event: 'button.clicked' },
       none: { type: 'none' },
     };
-    onChange(defaults[type]);
+    onChange(defaults[type] ?? ({ type: 'none' } as ClickAction));
   };
   return (
     <div className="flex flex-col gap-2">

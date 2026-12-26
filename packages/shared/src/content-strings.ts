@@ -26,6 +26,10 @@ const TEXT_KEYS = new Set([
   'ctaLabel',
   'alt',
   'greeting',
+  'tooltip',
+  'caption',
+  'linkLabel',
+  'subject',
 ]);
 /** Arrays of plain strings that are shown to viewers (select-field choices). */
 const TEXT_ARRAY_KEYS = new Set(['options']);
@@ -47,6 +51,8 @@ function walk(node: unknown, path: string, key: string | null, out: StringMap): 
     return;
   }
   if (node && typeof node === 'object') {
+    // A server-side API request is configuration (and may hold keys), never viewer text.
+    if ((node as { type?: unknown }).type === 'api') return;
     for (const [k, v] of Object.entries(node)) walk(v, path ? `${path}.${k}` : k, k, out);
   }
 }

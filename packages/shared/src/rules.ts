@@ -67,6 +67,13 @@ export const leafSchema = z.discriminatedUnion('fact', [
     op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte']),
     value: z.number(),
   }),
+  /** A session variable (set by button clicks or API requests). */
+  z.object({
+    fact: z.literal('variable'),
+    name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+    op: z.enum(OPERATORS),
+    value: operand.optional(),
+  }),
   /** A scene has been visited in this session. */
   z.object({
     fact: z.literal('visited'),

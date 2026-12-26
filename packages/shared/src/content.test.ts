@@ -24,6 +24,23 @@ describe('content strings', () => {
       }),
     ).toEqual({ 'endScreen.heading': 'Bye', 'chapters.0.title': 'Intro' });
   });
+  it('collects button text but never an API request body', () => {
+    expect(
+      collectConfigStrings({
+        label: 'Book a call',
+        tooltip: 'Takes 2 minutes',
+        action: {
+          type: 'api',
+          url: 'https://api.example.com',
+          body: '{"key":"SECRET"}',
+          save: [],
+        },
+      }),
+    ).toEqual({ label: 'Book a call', tooltip: 'Takes 2 minutes' });
+    expect(
+      collectConfigStrings({ action: { type: 'card', title: 'Offer', linkLabel: 'Get it' } }),
+    ).toEqual({ 'action.title': 'Offer', 'action.linkLabel': 'Get it' });
+  });
   it('applies translations without adding keys or changing types', () => {
     const out = applyStrings(config, {
       prompt: 'Elige uno',
