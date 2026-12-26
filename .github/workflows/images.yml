@@ -125,7 +125,7 @@ jobs:
         run: >
           pnpm --filter @clickthrough/web exec playwright test --trace off
           e2e/auth.spec.ts e2e/library.spec.ts e2e/editor.spec.ts e2e/player.spec.ts
-          e2e/reporting.spec.ts e2e/embed-host.spec.ts
+          e2e/reporting.spec.ts e2e/embed-host.spec.ts e2e/buttons.spec.ts
 
       - name: Service logs
         if: failure()
