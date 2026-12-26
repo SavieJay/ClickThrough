@@ -13,6 +13,7 @@ export interface PlayerViewProps {
   viewerToken?: string | null;
   locale?: string | null;
   autoplay?: boolean;
+  startAt?: number;
   className?: string;
   onEvent?: (name: string, data: Record<string, unknown>) => void;
 }
@@ -63,6 +64,7 @@ export function PlayerView(props: PlayerViewProps) {
         viewerToken: p.viewerToken,
         locale: p.locale,
         autoplay: p.autoplay,
+        startAt: p.startAt,
         onEvent: (name, data) => {
           propsRef.current.onEvent?.(name, data);
           if (name === 'ready' && data.title && !p.embedded && !p.preview)

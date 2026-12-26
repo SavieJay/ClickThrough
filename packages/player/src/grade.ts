@@ -56,6 +56,9 @@ export function answerFactLite(type: string, answer: Record<string, unknown>): u
       return answer.text;
     case 'form':
       return answer.fields;
+    case 'button':
+    case 'hotspot':
+      return answer.feedback ?? true;
     default:
       return answer.fileKey ?? answer.email ?? true;
   }

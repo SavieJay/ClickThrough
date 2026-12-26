@@ -2,6 +2,7 @@
  * Renders interaction elements. Every string from the manifest is inserted as text,
  * merge tags are resolved to plain text, and URLs are restricted to http(s)/mailto/tel.
  */
+import { ELEMENT_FONTS } from '@clickthrough/shared/fonts';
 import type { Interaction, InteractionConfig } from '@clickthrough/shared';
 import type { AnswerResult } from './client';
 import { h, svg } from './dom';
@@ -637,7 +638,7 @@ function button(it: Interaction<'button'>, ctx: ElementContext) {
   const label = ctx.merge(it.config.label);
   const a = it.config.action;
   const extra = a.type === 'link' && a.newTab ? ` ${ctx.t('newTab')}` : '';
-  return h(
+  const btn = h(
     'button',
     {
       class: 'ct-button-el',
@@ -646,6 +647,16 @@ function button(it: Interaction<'button'>, ctx: ElementContext) {
       on: { click: () => ctx.click(it) },
     },
     label,
+  );
+  const tip = ctx.merge(it.config.tooltip);
+  if (!tip) return btn;
+  const id = `ct-tip-${it.id}`;
+  btn.setAttribute('aria-describedby', id);
+  return h(
+    'div',
+    { class: 'ct-tipwrap' },
+    btn,
+    h('span', { class: 'ct-tooltip', role: 'tooltip', id }, tip),
   );
 }
 
@@ -787,13 +798,20 @@ export function styleFor(it: Interaction): string {
   const css: string[] = [];
   const color = (v: unknown) =>
     typeof v === 'string' && /^[#a-zA-Z0-9(),.\s%-]{1,64}$/.test(v) ? v : null;
+  // Buttons read the --ct-el-* variables; other elements inherit the plain properties.
   if (color(s.background)) css.push(`--ct-el-bg:${s.background}`);
-  if (color(s.color)) css.push(`color:${s.color}`);
+  if (color(s.color)) css.push(`color:${s.color}`, `--ct-el-fg:${s.color}`);
   if (s.borderWidth)
     css.push(`border:${s.borderWidth}px solid ${color(s.borderColor) ?? 'currentColor'}`);
-  if (s.radius !== undefined) css.push(`border-radius:${s.radius}px`);
+  if (s.radius !== undefined)
+    css.push(`border-radius:${s.radius}px`, `--ct-el-radius:${s.radius}px`);
   if (s.fontSize) css.push(`font-size:${s.fontSize}px`);
-  if (s.fontWeight) css.push(`font-weight:${s.fontWeight}`);
+  if (s.fontWeight) css.push(`font-weight:${s.fontWeight}`, `--ct-el-weight:${s.fontWeight}`);
+  const font =
+    s.fontFamily && Object.prototype.hasOwnProperty.call(ELEMENT_FONTS, s.fontFamily)
+      ? (ELEMENT_FONTS as Record<string, string>)[s.fontFamily]
+      : '';
+  if (font) css.push(`font-family:${font}`);
   if (s.opacity !== undefined) css.push(`opacity:${s.opacity}`);
   if (s.padding !== undefined) css.push(`padding:${s.padding}px`);
   if (s.shadow) css.push('filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))');

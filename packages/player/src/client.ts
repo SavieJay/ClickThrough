@@ -118,8 +118,19 @@ export class PlayerClient {
     }>(`/v1/public/sessions/${s.sessionId}/ask`, { sessionToken: s.sessionToken, question });
   }
 
-  certificateUrl(s: SessionInfo) {
-    return `${this.base}/v1/public/sessions/${s.sessionId}/certificate?token=${encodeURIComponent(s.sessionToken)}`;
+  /** `via`: the id of a "give a certificate" button, which skips the end-of-video checks. */
+  certificateUrl(s: SessionInfo, via?: string) {
+    const q = new URLSearchParams({ token: s.sessionToken });
+    if (via) q.set('via', via);
+    return `${this.base}/v1/public/sessions/${s.sessionId}/certificate?${q}`;
+  }
+
+  /** Run a button's stored API request on the server; resolves to the variables it sets. */
+  request(s: SessionInfo, interactionId: string, variables: Record<string, string | number>) {
+    return this.post<{ values: Record<string, string> }>(
+      `/v1/public/sessions/${s.sessionId}/interactions/${encodeURIComponent(interactionId)}/request`,
+      { sessionToken: s.sessionToken, variables },
+    );
   }
 
   get eventsUrl() {

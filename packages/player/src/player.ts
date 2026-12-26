@@ -1,10 +1,11 @@
 import { buildMergeContext, renderMergeTags } from '@clickthrough/shared/personalize';
 import { answerFactLite, gradeLocally } from './grade';
-import type { Interaction, PlayerManifest } from '@clickthrough/shared';
+import type { ClickAction, Interaction, PlayerManifest } from '@clickthrough/shared';
 import { createMediaController, type MediaController } from './media';
 import { PlayerApiError, PlayerClient, type AnswerResult, type SessionInfo } from './client';
 import { EventTracker } from './tracker';
-import { Runtime, type Navigation } from './runtime';
+import { isBlockingType, Runtime, type Device, type Navigation } from './runtime';
+import { bubble, copyText, dialog, field, floating, toast, type Overlay } from './overlays';
 import { renderElement, safeHref, styleFor, type ElementContext } from './elements';
 import { fmtTime, h, icon, prefersReducedMotion, trapFocus } from './dom';
 import { LOCALES, resolveLocale, translator, type T } from './i18n';
@@ -26,6 +27,8 @@ export interface PlayerOptions {
   /** Preview: no session, no tracking, answers graded in the browser. */
   preview?: boolean;
   autoplay?: boolean;
+  /** Start here (seconds) instead of the beginning, within the video's seek rules (?t=). */
+  startAt?: number;
   /** Called for every public player event (also posted to the parent window when embedded). */
   onEvent?: (name: string, data: Record<string, unknown>) => void;
 }
@@ -56,6 +59,53 @@ const FONTS: Record<string, string> = {
   rounded: '"Nunito","Varela Round",system-ui,sans-serif',
 };
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** Touch-first devices count as mobile for "Show on" (device visibility). */
+function detectDevice(): Device {
+  if (typeof matchMedia !== 'function') return 'desktop';
+  return matchMedia('(hover: none) and (pointer: coarse)').matches ? 'mobile' : 'desktop';
+}
+
+/** Videos left through "Switch to another video", for "Go back to the previous video". */
+const BACK_KEY = 'clickthrough:back';
+type BackEntry = { id: string; t: number };
+function readBack(): BackEntry[] {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(BACK_KEY) ?? '[]');
+    return Array.isArray(v)
+      ? (v as BackEntry[])
+          .filter(
+            (x) =>
+              x &&
+              typeof x.id === 'string' &&
+              /^[A-Za-z0-9_-]{4,64}$/.test(x.id) &&
+              Number.isFinite(x.t),
+          )
+          .slice(-20)
+      : [];
+  } catch {
+    return [];
+  }
+}
+function writeBack(list: BackEntry[]) {
+  try {
+    sessionStorage.setItem(BACK_KEY, JSON.stringify(list.slice(-20)));
+  } catch {
+    // Storage blocked (privacy mode, third-party frame): "back" then has nowhere to go.
+  }
+}
+
+type ButtonConfig = {
+  action?: ClickAction;
+  captureLead?: boolean;
+  variables?: Parameters<Runtime['assign']>[0];
+  afterClick?: 'none' | 'hide' | 'disable' | 'recolor';
+  clickedBackground?: string;
+  clickedColor?: string;
+  spotlight?: boolean;
+};
+const safeColor = (v: unknown): v is string =>
+  typeof v === 'string' && /^[#a-zA-Z0-9(),.\s%-]{1,64}$/.test(v);
 
 export async function createPlayer(
   container: HTMLElement,
@@ -112,6 +162,9 @@ class Player implements PlayerHandle {
   private fsBtn!: HTMLButtonElement;
   private bigPlay: HTMLButtonElement | null = null;
   private previousFocus: Element | null = null;
+  private spot: HTMLElement | null = null;
+  /** A lead was given in this session (preview has no server to remember it). */
+  private leadGiven = false;
 
   constructor(
     private container: HTMLElement,
@@ -154,7 +207,7 @@ class Player implements PlayerHandle {
     this.root.setAttribute('aria-label', `${this.t('interactiveVideo')}: ${this.m.video.title}`);
     this.contentLang = this.m.lang ?? null;
     this.applyTheme();
-    this.rt = new Runtime(this.m, this.o.params ?? {});
+    this.rt = new Runtime(this.m, this.o.params ?? {}, { device: detectDevice() });
     if (!this.o.preview) {
       try {
         this.session = await this.client.start({
@@ -407,6 +460,14 @@ class Player implements PlayerHandle {
     on('ratechange', () => this.track('rate', { rate: m.playbackRate }));
     on('error', () => this.announce(this.t('networkError')));
     if (this.rt.startTime() > 0) m.seek(this.rt.startTime());
+    const at = this.o.startAt ? this.rt.allowedSeek(this.o.startAt, this.rt.startTime()) : 0;
+    if (at > 0) {
+      const scene = this.rt.sceneAt(at);
+      if (scene && scene.id !== this.rt.scene?.id) this.rt.enterScene(scene.id);
+      this.rt.seeked(at);
+      m.seek(at);
+      this.lastPlayhead = at;
+    }
     // Big centered play button until first play.
     this.bigPlay = h(
       'button',
@@ -431,6 +492,7 @@ class Player implements PlayerHandle {
   async play() {
     if (!this.media) return;
     if (this.blockingId) return; // an open question must be dealt with first
+    if (this.rt.held.size) return this.nudge(); // a "pause at hide time" button wants a click
     if (this.ended) {
       this.ended = false;
       this.clearScreen();
@@ -499,7 +561,7 @@ class Player implements PlayerHandle {
     this.lastPlayhead = t;
     if (seeked) this.rt.seeked(t);
     else if (!this.media.paused && !this.blockingId) {
-      const { pauseOn, navigate } = this.rt.tick(t);
+      const { pauseOn, navigate, holdOn } = this.rt.tick(t);
       if (navigate) {
         void this.navigate(navigate);
         return;
@@ -508,7 +570,13 @@ class Player implements PlayerHandle {
         this.media.pause();
         if (Math.abs(this.media.currentTime - pauseOn.startTime) > 0.3)
           this.media.seek(pauseOn.startTime);
-        this.blockingId = pauseOn.id;
+        // Questions and forms must be answered first; anything else is a plain pause that
+        // Play (or clicking the element) continues from.
+        if (isBlockingType(pauseOn.type)) this.blockingId = pauseOn.id;
+      }
+      if (holdOn) {
+        this.media.pause();
+        this.announce(this.t('clickToContinue'));
       }
     }
     this.renderElements(t);
@@ -520,7 +588,7 @@ class Player implements PlayerHandle {
 
   private mergeCtx() {
     const ctx = buildMergeContext({ viewer: this.m.viewer, params: this.o.params ?? {} });
-    return { ...ctx, video: { title: this.m.video.title } };
+    return { ...ctx, video: { title: this.m.video.title }, var: this.rt.variables };
   }
 
   private renderElements(t: number) {
@@ -532,6 +600,17 @@ class Player implements PlayerHandle {
       if (b && !visible.includes(b)) visible.push(b);
     }
     const keep = new Set(visible.map((i) => i.id));
+    // Spotlight: dim the video behind buttons that ask for it.
+    const lit = new Set(
+      visible.filter((i) => (i.config as ButtonConfig).spotlight).map((i) => i.id),
+    );
+    if (lit.size && !this.spot) {
+      this.spot = h('div', { class: 'ct-spotlight', 'aria-hidden': 'true' });
+      this.stage.prepend(this.spot);
+    } else if (!lit.size && this.spot) {
+      this.spot.remove();
+      this.spot = null;
+    }
     for (const [id, m] of this.mounted) {
       if (!keep.has(id)) {
         m.release?.();
@@ -545,6 +624,8 @@ class Player implements PlayerHandle {
         m = this.mount(it);
         this.mounted.set(it.id, m);
       }
+      // A button waiting for its click stays above another button's spotlight.
+      m.wrap.classList.toggle('ct-spotlit', lit.has(it.id) || this.rt.held.has(it.id));
       if (it.type === 'hotspot') {
         const b = this.rt.boxOf(it, t);
         Object.assign(m.wrap.style, {
@@ -585,7 +666,13 @@ class Player implements PlayerHandle {
       wrap.classList.add('ct-anim', `ct-anim-${anim.enter}`);
       wrap.style.setProperty('--ct-dur', `${anim.durationMs}ms`);
     }
+    const fx = it.style?.emphasis;
+    if (fx && fx !== 'none' && !prefersReducedMotion()) {
+      const target = el.classList.contains('ct-tipwrap') ? el.firstElementChild : el;
+      target?.classList.add('ct-fx', `ct-fx-${fx}`);
+    }
     wrap.appendChild(el);
+    if (this.rt.facts.clicked[it.id]) this.clickedState(it, wrap);
     this.stage.appendChild(wrap);
     this.track('interaction.shown', { interactionId: it.id, type: it.type });
     let release: (() => void) | undefined;
@@ -635,7 +722,8 @@ class Player implements PlayerHandle {
       isCorrect: result.isCorrect,
       score: result.score,
     });
-    if (it.type === 'form' || it.type === 'gate') this.emit('lead', { interactionId: it.id });
+    if (it.type === 'form' || it.type === 'gate' || answer.lead)
+      this.emit('lead', { interactionId: it.id });
     return result;
   }
 
@@ -665,67 +753,525 @@ class Player implements PlayerHandle {
   }
 
   private async clickElement(it: Interaction) {
+    const cfg = it.config as ButtonConfig;
+    const wasHeld = this.rt.held.has(it.id);
+    if (cfg.captureLead && !this.m.viewer?.email && !this.leadGiven) {
+      if (!(await this.captureLead(it))) return;
+    }
     this.rt.click(it);
-    const action = (it.config as { action?: { type: string; [k: string]: unknown } }).action;
+    if (cfg.variables?.length)
+      this.rt.assign(cfg.variables, (v) => renderMergeTags(v, this.mergeCtx()));
+    const action = cfg.action;
     this.track('click', { interactionId: it.id, type: it.type, action: action?.type ?? null });
     this.emit('click', { interactionId: it.id, action: action?.type ?? null });
-    if (!action) return;
-    switch (action.type) {
-      case 'link': {
-        const url = safeHref(action.url);
-        if (!url) return;
-        if (action.newTab) {
-          window.open(url, '_blank', 'noopener,noreferrer');
-          this.pause();
-        } else (this.o.embedded ? (window.top ?? window) : window).location.assign(url);
-        return;
-      }
-      case 'jump':
-        return this.navigate({ type: 'seek', time: Number(action.time) || 0 });
-      case 'scene':
-        return this.navigate(this.rt.actionNav({ type: 'scene', sceneId: String(action.sceneId) }));
-      case 'download': {
-        const url = safeHref(action.url);
-        if (!url) return;
-        const a = h('a', {
-          href: url,
-          download: String(action.filename ?? ''),
-          target: '_blank',
-          rel: 'noopener noreferrer',
-        });
-        a.click();
-        return;
-      }
-      case 'modal':
-        return this.modal(String(action.title ?? ''), String(action.body ?? ''));
-      default:
-        return; // 'webhook' and 'none' are tracked clicks only
+    if (cfg.afterClick === 'hide') this.rt.dismissed.add(it.id);
+    const m = this.mounted.get(it.id);
+    if (m) this.clickedState(it, m.wrap);
+    // Variables and "clicked" can change what other elements' conditions show.
+    this.renderElements(this.currentTime);
+    if (action) await this.runAction(action, it, wasHeld);
+    else if (wasHeld) this.resume();
+  }
+
+  /** How a button looks once clicked: disabled, or in its "clicked" colors. */
+  private clickedState(it: Interaction, wrap: HTMLElement) {
+    const c = it.config as ButtonConfig;
+    if (c.afterClick === 'disable') {
+      const b = wrap.querySelector('button');
+      if (b) b.disabled = true;
+    } else if (c.afterClick === 'recolor') {
+      if (safeColor(c.clickedBackground)) wrap.style.setProperty('--ct-el-bg', c.clickedBackground);
+      if (safeColor(c.clickedColor)) wrap.style.setProperty('--ct-el-fg', c.clickedColor);
     }
   }
 
-  private modal(title: string, body: string) {
-    this.pause();
-    const merge = (s: string) => renderMergeTags(s, this.mergeCtx());
-    const close = h('button', { class: 'ct-btn', type: 'button' }, this.t('close'));
-    const card = h(
-      'div',
-      { class: 'ct-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ct-modal-h' },
-      h('h2', { id: 'ct-modal-h' }, merge(title)),
-      h('p', { style: 'white-space:pre-wrap' }, merge(body)),
-      h('div', { class: 'ct-row' }, close),
-    );
-    const wrap = h('div', { class: 'ct-modal' }, card);
-    const prev = document.activeElement;
-    const release = trapFocus(wrap);
-    const shut = () => {
-      release();
-      wrap.remove();
-      if (prev instanceof HTMLElement) prev.focus();
+  /** Continue playback after a click, unless something else is holding the video. */
+  private resume() {
+    if (this.ended || this.blockingId || !this.media?.paused) return;
+    void this.play().catch(() => undefined);
+  }
+
+  /** Play was pressed while a button waits for its click: point at the button. */
+  private nudge() {
+    this.announce(this.t('clickToContinue'));
+    let first: HTMLElement | null = null;
+    for (const id of this.rt.held) {
+      const m = this.mounted.get(id);
+      if (!m) continue;
+      first ??= m.wrap.querySelector('button');
+      m.wrap.classList.remove('ct-nudge');
+      void m.wrap.offsetWidth; // restart the animation
+      m.wrap.classList.add('ct-nudge');
+      setTimeout(() => m.wrap.classList.remove('ct-nudge'), 900);
+    }
+    first?.focus({ preventScroll: true });
+  }
+
+  private notice(msg: string) {
+    toast(this.root, msg);
+  }
+
+  /**
+   * Run a click action. `held`: the video waits for this click (or a menu paused it), so
+   * playback continues once the action is done. Dialogs pause the video and continue it on
+   * close if it was playing.
+   */
+  private async runAction(a: ClickAction, it: Interaction, held: boolean): Promise<void> {
+    const merge = (s: string | undefined) => (s ? renderMergeTags(s, this.mergeCtx()) : '');
+    const resumeAfter = held || (!!this.media && !this.media.paused);
+    const done = () => {
+      if (held) this.resume();
     };
-    close.addEventListener('click', shut);
-    wrap.addEventListener('keydown', (e) => e.key === 'Escape' && shut());
-    this.root.appendChild(wrap);
-    close.focus();
+    const open = (fn: (onClose: () => void) => Overlay | void) => {
+      this.pause();
+      return fn(() => {
+        if (resumeAfter) this.resume();
+      });
+    };
+    const linkBtn = (url: string | undefined, label: string | undefined) => {
+      const href = safeHref(url);
+      return href
+        ? h(
+            'a',
+            { class: 'ct-btn', href, target: '_blank', rel: 'noopener noreferrer' },
+            merge(label) || this.t('openLink'),
+          )
+        : null;
+    };
+    const img = (url: string | undefined, alt: string, cls?: string) =>
+      safeHref(url)?.startsWith('http') ? h('img', { class: cls ?? null, src: url!, alt }) : null;
+
+    switch (a.type) {
+      case 'continue':
+        return this.resume();
+      case 'pause':
+        return this.pause();
+      case 'none':
+      case 'webhook':
+        return done(); // tracked clicks; webhooks go out from the server
+      case 'link': {
+        const url = safeHref(a.url);
+        if (!url) return done();
+        if (a.newTab) {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          this.pause();
+        } else {
+          await this.tracker?.flush();
+          (this.o.embedded ? (window.top ?? window) : window).location.assign(url);
+        }
+        return;
+      }
+      case 'jump':
+        return this.navigate({ type: 'seek', time: Number(a.time) || 0 });
+      case 'scene':
+        return this.navigate(this.rt.actionNav({ type: 'scene', sceneId: a.sceneId }));
+      case 'download': {
+        const url = safeHref(a.url);
+        if (url)
+          h('a', {
+            href: url,
+            download: a.filename ?? '',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          }).click();
+        return done();
+      }
+      case 'modal':
+        return void open((onClose) =>
+          dialog(this.root, this.t, {
+            title: merge(a.title),
+            body: [h('p', { class: 'ct-prose' }, merge(a.body))],
+            onClose,
+          }),
+        );
+      case 'image':
+        return void open((onClose) =>
+          dialog(this.root, this.t, {
+            label: merge(a.alt) || this.t('image'),
+            kind: 'lightbox',
+            body: [img(a.url, merge(a.alt)), a.caption ? h('p', {}, merge(a.caption)) : null],
+            onClose,
+          }),
+        );
+      case 'article':
+        return void open((onClose) =>
+          dialog(this.root, this.t, {
+            title: merge(a.title),
+            kind: 'article',
+            body: [
+              img(a.imageUrl, '', 'ct-article-img'),
+              h('div', { class: 'ct-prose' }, merge(a.body)),
+            ],
+            actions: [linkBtn(a.linkUrl, a.linkLabel)].filter((x): x is HTMLAnchorElement => !!x),
+            onClose,
+          }),
+        );
+      case 'panel':
+      case 'card':
+        floating(this.root, this.t, {
+          kind: a.type,
+          title: merge(a.title),
+          body: [
+            a.type === 'card' ? img(a.imageUrl, '') : null,
+            h('p', { class: 'ct-prose' }, merge(a.body)),
+            linkBtn(a.linkUrl, a.linkLabel),
+          ],
+        });
+        return done();
+      case 'menu': {
+        const menu = open((onClose) =>
+          dialog(this.root, this.t, {
+            title: merge(a.title),
+            kind: 'menu',
+            body: [
+              h(
+                'div',
+                { class: 'ct-menu-list' },
+                ...a.items.map((item, i) =>
+                  h(
+                    'button',
+                    {
+                      class: 'ct-btn',
+                      type: 'button',
+                      'data-autofocus': i === 0 ? true : null,
+                      on: {
+                        click: () => {
+                          menu?.close(true);
+                          this.track('click', {
+                            interactionId: it.id,
+                            type: it.type,
+                            action: item.action.type,
+                            menuItem: item.id,
+                          });
+                          void this.runAction(item.action, it, resumeAfter);
+                        },
+                      },
+                    },
+                    merge(item.label),
+                  ),
+                ),
+              ),
+            ],
+            onClose,
+          }),
+        );
+        return;
+      }
+      case 'clip': {
+        const url = safeHref(a.url);
+        if (!url?.startsWith('http')) return done();
+        return void open((onClose) => {
+          const el =
+            a.kind === 'video'
+              ? h('video', { controls: true, autoplay: true, playsinline: true, src: url })
+              : h('audio', { controls: true, autoplay: true, src: url });
+          const d = dialog(this.root, this.t, {
+            label: this.t('clip'),
+            kind: 'clip',
+            body: [el],
+            onClose,
+          });
+          el.addEventListener('ended', () => d.close());
+          return d;
+        });
+      }
+      case 'frame': {
+        const url = safeHref(a.url);
+        if (!url?.startsWith('https:')) return done();
+        return void open((onClose) =>
+          dialog(this.root, this.t, {
+            label: merge(a.title) || this.t('embeddedPage'),
+            kind: 'frame',
+            body: [
+              h('iframe', {
+                src: url,
+                title: merge(a.title) || this.t('embeddedPage'),
+                sandbox:
+                  'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+                referrerpolicy: 'no-referrer',
+                loading: 'lazy',
+              }),
+            ],
+            actions: [linkBtn(url, this.t('openLink'))].filter((x): x is HTMLAnchorElement => !!x),
+            onClose,
+          }),
+        );
+      }
+      case 'email': {
+        const q = [
+          a.subject ? `subject=${encodeURIComponent(merge(a.subject))}` : '',
+          a.body ? `body=${encodeURIComponent(merge(a.body))}` : '',
+        ].filter(Boolean);
+        const to = encodeURIComponent(a.to).replace('%40', '@');
+        h('a', { href: `mailto:${to}${q.length ? `?${q.join('&')}` : ''}` }).click();
+        return done();
+      }
+      case 'call':
+        h('a', { href: `tel:${a.phone.replace(/[^\d+]/g, '')}` }).click();
+        return done();
+      case 'certificate':
+        if (!this.session) this.notice(this.t('previewOnly'));
+        else window.open(this.client.certificateUrl(this.session, it.id), '_blank', 'noopener');
+        return done();
+      case 'feedback':
+        return void open((onClose) => this.feedbackForm(it, a, merge, onClose));
+      case 'genie':
+      case 'ask_ai':
+        if (!this.m.genie?.enabled) {
+          this.notice(this.t('askFailed'));
+          return done();
+        }
+        this.openAsk(a.type === 'ask_ai' ? merge(a.prompt) : undefined);
+        if (a.type === 'ask_ai' && !this.session) this.notice(this.t('previewOnly'));
+        return;
+      case 'copy':
+        this.notice((await copyText(merge(a.text))) ? this.t('copied') : this.t('copyFailed'));
+        return done();
+      case 'tip': {
+        const wrap = this.mounted.get(it.id)?.wrap;
+        if (wrap) bubble(wrap, merge(a.text));
+        else this.notice(merge(a.text));
+        return done();
+      }
+      case 'language': {
+        await this.setLocale(a.lang);
+        const track = (this.media?.textTracks() ?? []).find((tr) =>
+          tr.lang.toLowerCase().startsWith(a.lang.toLowerCase().slice(0, 2)),
+        );
+        if (track) this.setCaptions(track.lang);
+        this.announce(`${this.t('language')}: ${LOCALES[this.locale]?.name ?? a.lang}`);
+        return done();
+      }
+      case 'share':
+        return this.share(open, done);
+      case 'api':
+        if (!this.session) this.notice(this.t('previewOnly'));
+        else
+          try {
+            const r = await this.client.request(this.session, it.id, this.requestVariables());
+            this.rt.setVariables(r.values);
+            this.renderElements(this.currentTime);
+          } catch {
+            this.notice(this.t('networkError'));
+          }
+        return done();
+      case 'switch_video': {
+        const url = this.o.preview ? null : a.publicId && this.videoUrl(a.publicId, a.time);
+        if (!url) {
+          this.notice(this.o.preview ? this.t('previewOnly') : this.t('notFound'));
+          return done();
+        }
+        writeBack([...readBack(), { id: this.m.video.publicId, t: this.currentTime }]);
+        return this.leave(url);
+      }
+      case 'back': {
+        const stack = readBack();
+        const prev = stack.pop();
+        const url = prev && !this.o.preview ? this.videoUrl(prev.id, prev.t) : null;
+        if (!url) {
+          this.notice(this.t('noPreviousVideo'));
+          return done();
+        }
+        writeBack(stack);
+        return this.leave(url);
+      }
+    }
+  }
+
+  /** Ask for name and email before a "capture lead" button acts. Resolves false on cancel. */
+  private captureLead(it: Interaction): Promise<boolean> {
+    return new Promise((resolve) => {
+      const name = h('input', { type: 'text', autocomplete: 'name', maxlength: 200 });
+      const email = h('input', {
+        type: 'email',
+        autocomplete: 'email',
+        required: true,
+        maxlength: 254,
+      });
+      if (this.m.viewer?.name) name.value = this.m.viewer.name;
+      const err = h('p', { class: 'ct-error', role: 'alert' });
+      const formId = `ct-lead-${it.id}`;
+      const submit = h(
+        'button',
+        { class: 'ct-btn', type: 'submit', form: formId },
+        this.t('continue'),
+      );
+      const form = h(
+        'form',
+        { id: formId, class: 'ct-row', style: 'flex-direction:column;align-items:stretch' },
+        field(this.t('name'), name),
+        field(this.t('email'), email),
+        err,
+      );
+      let ok = false;
+      const d = dialog(this.root, this.t, {
+        title: this.t('leadTitle'),
+        body: [form],
+        actions: [submit],
+        closeLabel: this.t('cancel'),
+        onClose: () => resolve(ok),
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!email.checkValidity()) {
+          err.textContent = this.t('required');
+          email.focus();
+          return;
+        }
+        submit.disabled = true;
+        err.textContent = '';
+        try {
+          const lead = {
+            email: email.value.trim(),
+            ...(name.value.trim() ? { name: name.value.trim() } : {}),
+          };
+          await this.answer(it, { lead });
+          this.leadGiven = true;
+          ok = true;
+          d.close();
+        } catch (x) {
+          err.textContent = x instanceof PlayerApiError ? x.message : this.t('networkError');
+          submit.disabled = false;
+        }
+      });
+    });
+  }
+
+  private feedbackForm(
+    it: Interaction,
+    a: Extract<ClickAction, { type: 'feedback' }>,
+    merge: (s: string | undefined) => string,
+    onClose: () => void,
+  ): Overlay {
+    const text = h('textarea', {
+      rows: 4,
+      maxlength: 5000,
+      placeholder: merge(a.placeholder) || null,
+      'aria-label': merge(a.prompt),
+    });
+    const err = h('p', { class: 'ct-error', role: 'alert' });
+    const send = h('button', { class: 'ct-btn', type: 'button' }, this.t('send'));
+    const d = dialog(this.root, this.t, {
+      title: merge(a.prompt),
+      body: [h('div', { class: 'ct-field' }, text), err],
+      actions: [send],
+      onClose,
+    });
+    send.addEventListener('click', async () => {
+      const feedback = text.value.trim();
+      if (!feedback) {
+        err.textContent = this.t('required');
+        text.focus();
+        return;
+      }
+      send.disabled = true;
+      try {
+        await this.answer(it, { feedback });
+        this.announce(this.t('feedbackThanks'));
+        this.notice(this.t('feedbackThanks'));
+        d.close();
+      } catch (x) {
+        err.textContent = x instanceof PlayerApiError ? x.message : this.t('networkError');
+        send.disabled = false;
+      }
+    });
+    return d;
+  }
+
+  /** The device's share sheet, or our own list of ways to share. */
+  private async share(
+    open: (fn: (onClose: () => void) => Overlay | void) => Overlay | void,
+    done: () => void,
+  ) {
+    const url = this.m.video.publicId
+      ? `${window.location.origin}/v/${encodeURIComponent(this.m.video.publicId)}`
+      : window.location.href;
+    const title = this.m.video.title;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, url });
+        return done();
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return done();
+      }
+    }
+    const enc = encodeURIComponent;
+    const out = (href: string, label: string) =>
+      h(
+        'a',
+        { class: 'ct-btn ct-ghost', href, target: '_blank', rel: 'noopener noreferrer' },
+        label,
+      );
+    const input = h('input', {
+      class: 'ct-input',
+      type: 'text',
+      readonly: true,
+      value: url,
+      'aria-label': this.t('copyLink'),
+    });
+    const copy = h(
+      'button',
+      { class: 'ct-btn', type: 'button', 'data-autofocus': true },
+      this.t('copyLink'),
+    );
+    copy.addEventListener('click', async () =>
+      this.notice((await copyText(url)) ? this.t('copied') : this.t('copyFailed')),
+    );
+    open((onClose) =>
+      dialog(this.root, this.t, {
+        title: this.t('shareVideo'),
+        body: [
+          input,
+          h(
+            'div',
+            { class: 'ct-share-row' },
+            copy,
+            out(`mailto:?subject=${enc(title)}&body=${enc(url)}`, this.t('shareByEmail')),
+            out(`https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`, 'LinkedIn'),
+            out(`https://x.com/intent/post?url=${enc(url)}&text=${enc(title)}`, 'X'),
+            out(`https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`, 'Facebook'),
+          ),
+        ],
+        onClose,
+      }),
+    );
+  }
+
+  /** Variables sent with an API request: scalars only, as the server accepts them. */
+  private requestVariables(): Record<string, string | number> {
+    const out: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(this.rt.variables).slice(0, 50)) {
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+      else if (typeof v === 'string') out[k] = v.slice(0, 500);
+      else if (typeof v === 'boolean') out[k] = String(v);
+    }
+    return out;
+  }
+
+  /** The hosted or embedded page of another video, keeping this page's parameters. */
+  private videoUrl(publicId: string, time: number): string | null {
+    const m = /^(.*\/(?:v|embed)\/)[^/]+\/?$/.exec(window.location.pathname);
+    if (!m) return null;
+    const q = new URLSearchParams(window.location.search);
+    q.delete('t');
+    if (time > 0) q.set('t', String(Math.round(time * 10) / 10));
+    q.set('autoplay', '1');
+    return `${m[1]}${encodeURIComponent(publicId)}?${q}`;
+  }
+
+  private async leave(url: string) {
+    await this.tracker?.flush();
+    window.location.assign(url);
+  }
+
+  /** Open the assistant panel, optionally asking a question straight away. */
+  private openAsk(question?: string) {
+    if (this.panel?.dataset.panel !== 'ask') this.toggleAsk();
+    const form = this.panel?.querySelector<HTMLFormElement>('.ct-ask-form');
+    const input = form?.querySelector('input');
+    if (!question || !form || !input) return;
+    input.value = question.slice(0, 300);
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
   }
 
   // ───────────────────────── navigation ─────────────────────────
@@ -748,6 +1294,7 @@ class Player implements PlayerHandle {
         `${this.t('scene')}: ${this.m.scenes.find((s) => s.id === nav.sceneId)?.name ?? ''}`,
       );
     }
+    if (this.controls) this.renderMarks();
     this.seekTo(nav.time, true);
     if (this.media.paused && !this.blockingId) await this.media.play().catch(() => undefined);
   }
@@ -757,7 +1304,10 @@ class Player implements PlayerHandle {
     const target = programmatic ? t : this.rt.allowedSeek(t, this.currentTime);
     if (!programmatic) {
       const s = this.rt.sceneAt(target);
-      if (s && s.id !== this.rt.scene?.id) this.rt.enterScene(s.id);
+      if (s && s.id !== this.rt.scene?.id) {
+        this.rt.enterScene(s.id);
+        if (this.controls) this.renderMarks();
+      }
     }
     this.rt.seeked(target);
     this.media.seek(target);
@@ -1048,6 +1598,14 @@ class Player implements PlayerHandle {
         this.prog.marks.appendChild(
           h('span', { class: 'ct-mark', style: `left:${(t / d) * 100}%` }),
         );
+    for (const mk of this.rt.markers())
+      this.prog.marks.appendChild(
+        h('span', {
+          class: 'ct-mark ct-btnmark',
+          style: `left:${(mk.time / d) * 100}%`,
+          title: renderMergeTags(mk.label, this.mergeCtx()),
+        }),
+      );
   }
 
   private updateProgress(at?: number) {
