@@ -114,7 +114,8 @@ tested against local stand-ins that speak the real protocol:
   429 here) and built through this machine's proxy, so both compose files ran with real
   containers. The [Images workflow](../.github/workflows/images.yml) repeats that on GitHub's
   runners on every push to this branch and every pull request, and passes there: all three images
-  build from the unmodified Dockerfiles, the stack comes up healthy, and 7/7 core specs pass. It
+  build from the unmodified Dockerfiles, the stack comes up healthy, and 8/8 core specs pass
+  (including the button flow). It
   then publishes the tested images to GitHub Container Registry (public; anonymous access
   checked). Pulling their layers from this sandbox is blocked by its network policy, so a full
   pull-and-run of the published images has only happened on GitHub's runners, before pushing.
