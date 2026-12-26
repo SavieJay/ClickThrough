@@ -642,3 +642,109 @@ the core end-to-end tests through Caddy and, only on pushes to the default branc
 to GitHub Container Registry tagged with the commit SHA and `latest`. Both workflows run on pushes
 to `claude/dreamy-clarke-bg8evm`, the repository's only and default branch; pushes queue rather
 than cancel each other, so a publish never stops halfway.
+
+## Button editing
+
+### D62. A dedicated Button panel, in the order of the brief, with our own wording
+
+Buttons get their own inspector panel in place of the four tabs other elements use. It has seven
+collapsible sections: Timing, Content & behaviour, Style, Settings, Variables, Conditional logic
+and Integrations. Which sections are open is remembered in `localStorage`, and a closed section
+shows a one-line summary. Times read and write as `m:ss.t`. The field also accepts plain seconds
+and `h:mm:ss`, refuses typos such as `1:75`, and has a button that takes the playhead. The
+wording is our own:
+
+- The brief's "gelatine" and "jumbotron" effects are **Jelly** and **Grow**.
+- Its menu, pop-out and card actions are **Open a menu**, **Open a side panel** and **Show a
+  card**.
+- "Genie AI" is this product's own assistant, so it keeps its name in the code and appears as
+  **Open the AI assistant**.
+
+The internal **Label** is the element's existing `title`, which reports, the timeline and
+integrations already use, so nothing needed migrating. **Match another element** copies its size
+or position once rather than linking the two: a live link would need layout constraints the
+stage doesn't have. Hotspots and menu choices use the same action editor, limited to the actions
+that make sense there.
+
+### D63. Button settings live in the element's JSON; old rows get defaults when read
+
+The new settings live in the interaction's `config` and `style` JSON and are described by zod
+schemas with defaults, so there is no database migration. The API now parses each stored row
+when it reads it, so buttons saved before these settings existed come back with defaults
+(`variables: []`, integrations off, and so on). A row that no longer validates is returned as
+stored, and the editor's save validation reports it, rather than failing the whole document.
+
+### D64. "Pause at show time" is a soft pause; "pause at hide time" holds until clicked
+
+**At show time** pauses when the button appears, and Play or a click continues. Before this
+change, any element with `pauseVideo` locked the player as if it were a question, which left
+viewers stuck on buttons and text overlays. Only questions and other blocking elements block
+now. **At hide time** stops playback at the button's hide time and keeps the button on screen
+until it is clicked. Play then nudges the button and announces "Click the button to continue."
+instead of resuming. Several held buttons release together when any of them is clicked.
+
+### D65. Session variables: per viewer session, evaluated in the player
+
+Each video declares its variables (a name and a starting value) under Settings → Variables;
+buttons can also create one. A click can set a variable to a value (merge tags allowed), copy
+another variable, or add 1. Text shows a variable as `{{var.name}}`, and conditions test it with
+the new `variable` fact. Variables last for one viewing and are not stored with the session.
+Button conditions and variables are worked out in the player, so they decide what a viewer
+sees, not what they are allowed to do. Server-side gates (grading, gates and paywalls, the
+certificate pass rule) never depend on them.
+
+### D66. "Send an API request" runs on our server, never in the viewer's browser
+
+The author sets the method (GET or POST), the URL, an optional JSON body, and which reply
+fields to save into variables. The manifest and translations leave out the URL and body, so
+viewers never see them. The player sends only the current variable values (at most 50, 500
+characters each) to `POST /v1/public/sessions/:id/interactions/:interactionId/request`. The
+server then makes the call:
+
+- `{{var.name}}` values are percent-encoded in the URL, and the call is refused if they change
+  its host.
+- In the body, values are escaped as JSON string contents, and the result must still parse.
+- The call goes through the same SSRF guard as webhooks and URL imports (public addresses only),
+  times out after 5 s, and reads at most 64 KB.
+- Only the mapped fields come back. Each session gets 20 calls a minute.
+
+Custom headers and stored secrets are left out: they would need per-button secret storage.
+Authors who need them can point the button at their own endpoint or use webhooks.
+
+### D67. Clicks reach webhooks and HubSpot per button
+
+The new `button.clicked` webhook event is sent only for buttons whose **Send to webhooks** switch
+is on. That keeps a busy video from flooding subscribers with every click. The older "send to
+webhooks" click action still works and counts as the switch being on. **Send to HubSpot** adds a
+timeline note to the viewer's contact for each click and updates the contact. It needs the
+viewer's email, which is why the panel suggests **Capture lead**. Clicks are found during event
+ingestion, inside the same transaction that stores them, so a retried batch never notifies twice.
+ClickFunnels appears as **Coming soon**: there is no integration behind it yet, and webhooks or
+Zapier can reach it in the meantime.
+
+### D68. Feedback, leads and certificates from buttons
+
+- **Feedback and lead answers:** a button's feedback text and the lead it captures are stored as
+  the button's answer, one response per button and session. Repeat clicks update it, so reports
+  show the latest answer. A captured lead also identifies the viewer, just as a form does.
+- **Certificates:** a "Get a certificate" button can issue one before the video ends
+  (`?via=<button id>`). The video's pass rule still applies.
+- **Assistant:** the assistant answers viewer questions when the video turns it on _or_ when it
+  has an "Open the AI assistant" or "Ask the AI a question" button.
+
+### D69. Switching videos, overlays and devices
+
+- **Switch to another video** opens the other video's player page. It keeps the page's query
+  parameters, including the personalized-link token, so the viewer stays identified. It also
+  sets `t` and `autoplay=1`. `t` respects the target video's seek rules. **Go back to the
+  previous video** uses a short stack in `sessionStorage`, so it works within a tab and needs no
+  cookies.
+- **Overlays:** side panels and cards let the video keep playing; every other overlay pauses it
+  and resumes on close if it was playing. Embedded pages must use `https` and load in a
+  sandboxed iframe.
+- **Sharing:** uses the browser's share sheet where there is one. Otherwise it offers copy
+  link, email and plain share links for LinkedIn, X and Facebook (links only, no third-party
+  scripts).
+- **Devices:** "Desktop only" and "Mobile only" use `(hover: none) and (pointer: coarse)`
+  rather than the user agent or screen width. That treats touch tablets as mobile and small
+  desktop windows as desktop.

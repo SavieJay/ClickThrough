@@ -135,17 +135,18 @@ proven by an HMAC `sessionToken` that `POST /v1/public/sessions` returns. Answer
 leave the server: the manifest strips correct options, accepted answers and feedback, and grading
 happens in `…/responses`.
 
-| Method | Path                                         | Notes                                                                                    |
-| ------ | -------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| GET    | `/v1/public/videos/:publicId`                | Player manifest. `?vt=` personalized-link token, `?at=` / `x-access-token` unlock token. |
-| GET    | `/v1/public/videos/:publicId/embed-policy`   | `{ frameAncestors }`, used by the web proxy to build the CSP.                            |
-| POST   | `/v1/public/videos/:publicId/unlock`         | `{ password }` → `{ accessToken }` (12 h). Limited to 10/min.                            |
-| POST   | `/v1/public/sessions`                        | `{ publicId, accessToken?, viewerToken?, params, locale?, referrer?, embedded? }` → 201. |
-| POST   | `/v1/events`                                 | ≤100 typed events, JSON or `text/plain` (sendBeacon). → 202 `{ queued }`. Idempotent.    |
-| POST   | `/v1/public/sessions/:id/responses`          | `{ sessionToken, interactionId, answer, timecode }` → grading result.                    |
-| POST   | `/v1/public/sessions/:id/identify`           | `{ sessionToken, email, name? }`, merged into the workspace's viewer by email.           |
-| POST   | `/v1/public/sessions/:id/recordings`         | Raw audio, video or PNG body (≤60 MB, magic bytes checked) → `{ fileKey }`.              |
-| GET    | `/v1/public/sessions/:id/certificate?token=` | PDF certificate when enabled, the session is complete and the pass rule is met.          |
+| Method | Path                                                          | Notes                                                                                                                                                                                    |
+| ------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/public/videos/:publicId`                                 | Player manifest. `?vt=` personalized-link token, `?at=` / `x-access-token` unlock token.                                                                                                 |
+| GET    | `/v1/public/videos/:publicId/embed-policy`                    | `{ frameAncestors }`, used by the web proxy to build the CSP.                                                                                                                            |
+| POST   | `/v1/public/videos/:publicId/unlock`                          | `{ password }` → `{ accessToken }` (12 h). Limited to 10/min.                                                                                                                            |
+| POST   | `/v1/public/sessions`                                         | `{ publicId, accessToken?, viewerToken?, params, locale?, referrer?, embedded? }` → 201.                                                                                                 |
+| POST   | `/v1/events`                                                  | ≤100 typed events, JSON or `text/plain` (sendBeacon). → 202 `{ queued }`. Idempotent.                                                                                                    |
+| POST   | `/v1/public/sessions/:id/responses`                           | `{ sessionToken, interactionId, answer, timecode }` → grading result.                                                                                                                    |
+| POST   | `/v1/public/sessions/:id/identify`                            | `{ sessionToken, email, name? }`, merged into the workspace's viewer by email.                                                                                                           |
+| POST   | `/v1/public/sessions/:id/recordings`                          | Raw audio, video or PNG body (≤60 MB, magic bytes checked) → `{ fileKey }`.                                                                                                              |
+| GET    | `/v1/public/sessions/:id/certificate?token=`                  | PDF certificate when enabled, the session is complete and the pass rule is met. `&via=<button id>` for a "Get a certificate" button: completion is not required, the pass rule still is. |
+| POST   | `/v1/public/sessions/:id/interactions/:interactionId/request` | A button's "Send an API request": `{ sessionToken, variables }` → `{ values }`. 20/min per session.                                                                                      |
 
 Error codes include:
 
@@ -309,8 +310,13 @@ Endpoints need `webhook:manage` (admin+) or an API key with `webhooks:write`.
 | POST   | `/v1/webhook-deliveries/:id/replay` | 202 `{ deliveryId }`: new delivery, same event id                          |
 
 **Events:** `video.published`, `video.unpublished`, `session.started`, `session.completed`,
-`response.submitted`, `viewer.identified`, `export.ready`. Anonymised viewers appear as
-`viewer: null`.
+`response.submitted`, `viewer.identified`, `button.clicked`, `export.ready`. Anonymised viewers
+appear as `viewer: null`.
+
+`button.clicked` is sent only for buttons whose **Send to webhooks** setting is on (and for
+buttons that still use the older "send to webhooks" click action). Its data is
+`{ click: { interactionId, type, label, action, timecode, clickedAt }, session, video, viewer }`;
+`label` is the button's internal label, or its text when it has none.
 
 **Request:**
 

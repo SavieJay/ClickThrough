@@ -2,14 +2,15 @@
 
 All eight phases in [PLAN.md](PLAN.md) are built, tested and committed. This report covers what
 exists, how it was verified, which parts are adapters or stubs, and what is left. Design choices
-and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D61).
+and their trade-offs are in [DECISIONS.md](DECISIONS.md) (D1–D69).
 
 Since the build phases: billing and SSO are feature-flagged off by default with full access for
 every workspace (D57); the core flow, embeds and phone-sized players were walked through and fixed
 (see [Post-build fixes](#post-build-fixes)); event ingestion was load-tested
 ([LOADTEST.md](LOADTEST.md)); a basic production deployment was added ([DEPLOY.md](DEPLOY.md));
 and the images were slimmed, made domain-independent and given a CI workflow that tests them
-before publishing (D61).
+before publishing (D61). Most recently, buttons gained a full edit panel, 28 click actions,
+session variables and per-button integrations ([Buttons](#buttons), D62–D69).
 
 ## Run it
 
@@ -38,6 +39,22 @@ with lead capture) and 140 synthetic viewer sessions.
 | 7. Integrations & API   | OpenAPI 3.1 checked against the routes, scoped API keys, per-key rate limits, idempotency keys, signed webhooks with retries/log/replay, HubSpot, a Zapier app, SCORM 1.2/2004, xAPI and cmi5 export                                                                                    |
 | 8. Billing & enterprise | Stripe plans with feature flags and a 14-day trial, metered overage, trial and payment emails, verified domains, OIDC and SAML SSO with JIT provisioning and enforcement, SCIM 2.0, custom player domains (on-demand TLS), IP allowlists, billing and security settings UI, SMTP mailer |
 
+## Buttons
+
+The Button panel follows the brief's sections:
+
+| Section             | What it does                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timing              | Show and hide times in `m:ss.t` with a playhead button; pause: don't pause, at show time, or at hide time (holds until clicked); scene                                 |
+| Content & behaviour | Button text with merge tags; 28 click actions in five groups, each with its own fields (menus with their own choices, a video picker, API requests with field mapping) |
+| Style               | Font and weight, colours, size, radius; transition (none, fade, zoom, slide with direction, bounce, rotate) and duration; 11 looping animations; position and match    |
+| Settings            | Spotlight, capture lead, after-click state (no change, hide, disable, change colours), internal label, tooltip, devices, playbar marker                                |
+| Variables           | Set, copy or increment (+1) a variable on click; create variables in place; starting values under Settings → Variables                                                 |
+| Conditional logic   | "Use a condition?" with show if / hide if on variables, answers, clicks, viewer details and more; other setups open the full logic editor                              |
+| Integrations        | Send to HubSpot (when connected, else Connect), ClickFunnels (coming soon), send to webhooks as `button.clicked`                                                       |
+
+The player implements every action and setting. API requests run on the server (D66).
+
 ## Security requirements
 
 | Requirement                       | Where                                                                                                                                                                                             |
@@ -63,16 +80,16 @@ All results below are from the final run on this branch.
 | Check                                   | Result                                                                                                          |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `pnpm lint`, `pnpm typecheck`, Prettier | Clean                                                                                                           |
-| `pnpm test`                             | 218 tests pass: API 131 (21 files, real Postgres + Redis), shared 63, player 17, Zapier app 3, web 4 (proxy)    |
+| `pnpm test`                             | 242 tests pass: API 138 (22 files, real Postgres + Redis), shared 73, player 21, Zapier app 3, web 7            |
 | `pnpm -r build`                         | API (tsup), player bundle and Next.js production build succeed                                                  |
-| Playwright E2E (`pnpm dev`)             | 9 pass, 1 skipped (enterprise: needs both flags on), with axe (WCAG 2 A/AA) on the key pages of each flow       |
+| Playwright E2E (`pnpm dev`)             | 10 pass, 1 skipped (enterprise: needs both flags on), with axe (WCAG 2 A/AA) on the key pages of each flow      |
 | `docker compose --profile app up`       | All containers healthy; full E2E suite passes against it (9 pass, 1 skipped)                                    |
 | `deploy/compose.prod.yml` up            | Built images, Caddy (local CA), migrations, all services healthy; 7/7 core E2E specs pass over HTTPS            |
 | Images                                  | Web 291 MB, API 641 MB, worker 1,083 MB on disk (were 1,047 and 1,218); unprivileged, read-only app files       |
 | Embeds                                  | Plain HTML host page on another origin: desktop Chromium, Pixel 7 and iPhone 13 emulation                       |
 | Load test                               | No accepted event lost up to ~20,000 simulated viewers; ~1,500 events/s per worker ([LOADTEST.md](LOADTEST.md)) |
 | Seed                                    | 3 ready, published demo videos on an Enterprise workspace                                                       |
-| GitHub Actions                          | CI (lint, format, typecheck, 218 tests, build) and Images (build, stack, E2E, publish) pass on push             |
+| GitHub Actions                          | CI (lint, format, typecheck, unit tests, build) and Images (build, stack, E2E, publish) pass on push            |
 | `docker compose config`, actionlint     | Valid (dev and production compose, both workflows); Caddyfile validated with Caddy 2.10.2                       |
 
 The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.spec.ts`,
@@ -84,6 +101,9 @@ The E2E suite includes the brief's required flow (`reporting.spec.ts`, `player.s
 4. Run axe checks on the editor and the player.
 
 `enterprise.spec.ts` covers the billing and security settings and the SSO sign-in entry points.
+`buttons.spec.ts` builds two buttons in the Button panel (a held button that increments a
+variable, and a second one shown only when the variable is set), reloads, publishes, and plays
+them as an anonymous viewer.
 
 ### What could not be verified here
 
@@ -138,19 +158,21 @@ ingestion and rehearsing the deployment:
 | Web healthcheck hit `/login`, which a custom-domain host answers with 404                                                                                 | `/healthz` answers on every host                                           |
 | A slim API image would have shipped Prisma's OpenSSL 1.1 engine (no OpenSSL to detect while installing)                                                   | Stages that generate the client install OpenSSL first                      |
 | Development-mode containers asked for the dev-only log formatter                                                                                          | Pretty logs only when it's installed                                       |
+| Buttons ignored their custom background, text colour, corner radius and weight in the player                                                              | Applied through CSS variables                                              |
+| "Pause video" on a button or text overlay locked the player as if it were a question                                                                      | A soft pause for non-question elements (D64)                               |
 | The web image had the API URL compiled in, so a published image fit only one domain                                                                       | `API_PUBLIC_URL` is read at runtime                                        |
 
 ## Adapters and stubs (all clearly labelled)
 
-| Area                 | Default without configuration                                                   | Real implementation                             |
-| -------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Billing              | **Manual adapter** (outside production): plan changes apply at once; UI says so | Stripe, with `STRIPE_*` keys and prices         |
-| Genie AI             | **Offline** extractive mode (D29)                                               | Claude, with `ANTHROPIC_API_KEY`                |
-| Embeddings           | Local hashing embeddings (D30)                                                  | Voyage, with `VOYAGE_API_KEY`                   |
-| Dubbing              | **Stub**: answers 501 `tts_not_configured` (D34)                                | Needs a TTS vendor and audio mixing (not built) |
-| Email                | Console mailer                                                                  | SMTP (`MAIL_DRIVER=smtp`, `SMTP_URL`)           |
-| Storage              | Local disk in dev/test                                                          | S3/MinIO                                        |
-| CRM / marketing apps | Salesforce, GA4, Meta Pixel, Sheets, Mailchimp, Slack are "coming soon" (501)   | HubSpot, Zapier and webhooks work today         |
+| Area                 | Default without configuration                                                               | Real implementation                             |
+| -------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Billing              | **Manual adapter** (outside production): plan changes apply at once; UI says so             | Stripe, with `STRIPE_*` keys and prices         |
+| Genie AI             | **Offline** extractive mode (D29)                                                           | Claude, with `ANTHROPIC_API_KEY`                |
+| Embeddings           | Local hashing embeddings (D30)                                                              | Voyage, with `VOYAGE_API_KEY`                   |
+| Dubbing              | **Stub**: answers 501 `tts_not_configured` (D34)                                            | Needs a TTS vendor and audio mixing (not built) |
+| Email                | Console mailer                                                                              | SMTP (`MAIL_DRIVER=smtp`, `SMTP_URL`)           |
+| Storage              | Local disk in dev/test                                                                      | S3/MinIO                                        |
+| CRM / marketing apps | Salesforce, GA4, Meta Pixel, Sheets, Mailchimp, Slack, ClickFunnels are "coming soon" (501) | HubSpot, Zapier and webhooks work today         |
 
 ## Known limitations and suggested next steps
 
@@ -167,3 +189,5 @@ ingestion and rehearsing the deployment:
 - **Prisma** stays on v6 (D7). Upgrading to v7 is a separate task.
 - **Demo videos** stream a public sample HLS file, so the seeded demo needs internet access.
 - **Worker image** is about 1.1 GB, mostly Debian's ffmpeg (kept for its security updates, D61).
+- **Button conditions and variables** run in the player, so they shape what a viewer sees but
+  can't enforce access (D65). **API request buttons** can't send custom headers or secrets (D66).

@@ -55,12 +55,13 @@ inset) and sits above the controls, so its options and buttons stay reachable in
 
 ### URL parameters
 
-| Param          | Meaning                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `vt`           | Personalized viewer-link token (identifies the viewer)                                  |
-| `lang`         | UI locale (`en`, `es`, `fr`, `de`) and, when a translation exists, the content language |
-| `autoplay=1`   | Start muted autoplay where the browser allows it                                        |
-| `utm_*`, other | Stored on the session and available to rules as `params.<k>`                            |
+| Param          | Meaning                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `vt`           | Personalized viewer-link token (identifies the viewer)                                        |
+| `lang`         | UI locale (`en`, `es`, `fr`, `de`) and, when a translation exists, the content language       |
+| `autoplay=1`   | Start muted autoplay where the browser allows it                                              |
+| `t`            | Start at this many seconds, within the video's seek rules (used by "Switch to another video") |
+| `utm_*`, other | Stored on the session and available to rules as `params.<k>`                                  |
 
 ## JavaScript API (script embed)
 
@@ -134,6 +135,13 @@ local and nothing is sent to the server; the editor preview works this way.
   - A polite live region announces state changes.
   - Blocking interactions are modal dialogs that trap focus.
   - The player respects `prefers-reduced-motion`.
+- **Buttons:** 28 click actions, from "Continue playing" to menus, side panels, cards, clips,
+  embedded pages, feedback, lead capture, sharing, copying text, switching videos (with a back
+  stack) and server-side API requests. Buttons can set session variables, which text shows as
+  `{{var.name}}` and conditions test. A button can hold the video at its hide time until it is
+  clicked, spotlight itself, loop an attention effect, change after a click, show a tooltip and
+  a progress-bar marker, and appear on desktop or mobile only. Phones and tablets are detected
+  from `(hover: none) and (pointer: coarse)`.
 - **i18n:** UI strings live in `i18n.ts`. Missing keys fall back to English. Text written by
   authors is always inserted as text, never as HTML.
 
