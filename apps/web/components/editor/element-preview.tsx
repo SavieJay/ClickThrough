@@ -1,6 +1,11 @@
 'use client';
 
-import { renderMergeTags, type Interaction, type InteractionConfig } from '@clickthrough/shared';
+import {
+  ELEMENT_FONTS,
+  renderMergeTags,
+  type Interaction,
+  type InteractionConfig,
+} from '@clickthrough/shared';
 
 const SAMPLE = {
   viewer: { first_name: 'Alex', name: 'Alex Rivera', email: 'alex@example.com' },
@@ -20,6 +25,10 @@ export function ElementPreview({ it }: { it: Interaction }) {
     borderRadius: s.radius,
     fontSize: s.fontSize,
     fontWeight: s.fontWeight as React.CSSProperties['fontWeight'],
+    fontFamily:
+      s.fontFamily && Object.prototype.hasOwnProperty.call(ELEMENT_FONTS, s.fontFamily)
+        ? ELEMENT_FONTS[s.fontFamily as keyof typeof ELEMENT_FONTS] || undefined
+        : undefined,
     opacity: s.opacity,
     padding: s.padding,
     boxShadow: s.shadow ? '0 4px 16px rgba(0,0,0,.25)' : undefined,

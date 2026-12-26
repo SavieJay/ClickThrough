@@ -7,6 +7,7 @@ import type {
   Interaction,
   SceneInput,
   Theme,
+  VariableDef,
   VideoSettings,
 } from '@clickthrough/shared';
 
@@ -18,6 +19,9 @@ export interface EditorDoc {
   settings: VideoSettings;
   theme: Theme;
 }
+
+/** Stable empty list for selectors (a fresh [] per read would re-render forever). */
+export const NO_VARIABLES: VariableDef[] = [];
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 

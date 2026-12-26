@@ -8,7 +8,7 @@ import {
   type Leaf,
   type RuleAction,
 } from '@clickthrough/shared';
-import { useEditor } from './store';
+import { NO_VARIABLES, useEditor } from './store';
 import { Button } from '@/components/ui/button';
 
 const sel = 'h-7 rounded border border-border bg-background px-1 text-xs';
@@ -46,7 +46,7 @@ function LeafEditor({
 }) {
   const interactions = useEditor((s) => s.doc.interactions);
   const scenes = useEditor((s) => s.doc.scenes);
-  const variables = useEditor((s) => s.doc.settings.variables ?? []);
+  const variables = useEditor((s) => s.doc.settings.variables) ?? NO_VARIABLES;
   const questions = interactions.filter((i) => i.type.startsWith('question.'));
   const clickables = interactions.filter((i) => i.type === 'button' || i.type === 'hotspot');
   const setFact = (fact: Leaf['fact']) => {

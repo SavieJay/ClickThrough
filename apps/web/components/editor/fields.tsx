@@ -1,6 +1,8 @@
 'use client';
 
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { ChevronDown, Crosshair } from 'lucide-react';
+import { formatTimecode, parseTimecode } from '@/lib/timecode';
 import { cn } from '@/lib/utils';
 
 const input =
@@ -123,14 +125,17 @@ export function Toggle(props: {
         type="checkbox"
         className="mt-0.5 h-4 w-4"
         checked={props.checked}
+        aria-describedby={props.hint ? `${id}-hint` : undefined}
         onChange={(e) => props.onChange(e.target.checked)}
       />
-      <label htmlFor={id} className="text-sm leading-tight">
-        {props.label}
+      <div className="text-sm leading-tight">
+        <label htmlFor={id}>{props.label}</label>
         {props.hint && (
-          <span className="block text-[11px] text-muted-foreground">{props.hint}</span>
+          <span id={`${id}-hint`} className="block text-[11px] text-muted-foreground">
+            {props.hint}
+          </span>
         )}
-      </label>
+      </div>
     </div>
   );
 }
@@ -190,6 +195,120 @@ export function ColorField(props: {
           placeholder="auto"
         />
       </div>
+    </div>
+  );
+}
+
+/** A collapsible panel section. Children render only while open. */
+export function Disclosure(props: {
+  title: string;
+  open: boolean;
+  onToggle: () => void;
+  summary?: string;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className="border-b border-border">
+      <h3>
+        <button
+          id={`${id}-h`}
+          type="button"
+          aria-expanded={props.open}
+          aria-controls={id}
+          onClick={props.onToggle}
+          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm font-semibold hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span>{props.title}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            {props.summary && !props.open && (
+              <span className="truncate text-[11px] font-normal text-muted-foreground">
+                {props.summary}
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden
+              className={cn('h-4 w-4 shrink-0 transition-transform', props.open && 'rotate-180')}
+            />
+          </span>
+        </button>
+      </h3>
+      <div
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-h`}
+        hidden={!props.open}
+        className="flex flex-col gap-3 px-3 pb-4 pt-1"
+      >
+        {props.open && props.children}
+      </div>
+    </section>
+  );
+}
+
+/** A time input in m:ss.t with a button that takes the editor's playhead. */
+export function TimeField(props: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  playhead?: number;
+  min?: number;
+  max?: number;
+}) {
+  const id = useId();
+  const [text, setText] = useState(formatTimecode(props.value));
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setText(formatTimecode(props.value));
+    setBad(false);
+  }, [props.value]);
+  const clamp = (n: number) =>
+    Math.min(props.max ?? Number.POSITIVE_INFINITY, Math.max(props.min ?? 0, n));
+  const commit = () => {
+    const n = parseTimecode(text);
+    if (n === null) {
+      setBad(true);
+      return;
+    }
+    const v = clamp(n);
+    setText(formatTimecode(v));
+    setBad(false);
+    if (v !== props.value) props.onChange(v);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-xs font-medium">
+        {props.label}
+      </label>
+      <div className="flex gap-1">
+        <input
+          id={id}
+          inputMode="decimal"
+          className={cn(input, 'font-mono tabular-nums', bad && 'border-destructive')}
+          value={text}
+          aria-invalid={bad || undefined}
+          aria-describedby={bad ? `${id}-err` : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+        />
+        {props.playhead !== undefined && (
+          <button
+            type="button"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border hover:bg-muted"
+            aria-label={`Set ${props.label.toLowerCase()} to the playhead`}
+            title="Use the playhead position"
+            onClick={() => props.onChange(clamp(Math.round(props.playhead! * 10) / 10))}
+          >
+            <Crosshair className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+      {bad && (
+        <span id={`${id}-err`} className="text-[11px] text-destructive">
+          Use minutes:seconds, like 1:05.5
+        </span>
+      )}
     </div>
   );
 }

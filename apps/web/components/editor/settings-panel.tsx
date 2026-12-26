@@ -254,6 +254,78 @@ function VideoRules() {
   );
 }
 
+const VAR_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** Variables for this video: set by buttons, shown as {{var.name}}, tested in conditions. */
+function Variables() {
+  const [settings, set] = useSettings();
+  const interactions = useEditor((s) => s.doc.interactions);
+  const [name, setName] = useState('');
+  const vars = settings.variables ?? [];
+  const clean = name.trim().toLowerCase();
+  const valid = VAR_NAME.test(clean) && !vars.some((v) => v.name === clean);
+  const usedBy = (n: string) =>
+    interactions.filter((i) => JSON.stringify([i.config, i.conditions]).includes(`"${n}"`)).length;
+  return (
+    <>
+      <p className="text-[11px] text-muted-foreground">
+        Buttons can set, copy or increase variables. Show them in text as {'{{var.name}}'} and use
+        them in conditions. Each viewer starts with the starting value.
+      </p>
+      {vars.map((v, i) => {
+        const used = usedBy(v.name);
+        return (
+          <div key={v.name} className="flex items-end gap-1">
+            <code className="mb-1.5 min-w-0 flex-1 truncate text-xs">{v.name}</code>
+            <div className="w-32">
+              <TextField
+                label={`Starting value of ${v.name}`}
+                value={v.initial}
+                onChange={(initial) =>
+                  set({ variables: vars.map((x, j) => (j === i ? { ...x, initial } : x)) })
+                }
+              />
+            </div>
+            <button
+              type="button"
+              aria-label={`Delete variable ${v.name}${used ? ` (used by ${used} element${used > 1 ? 's' : ''})` : ''}`}
+              title={used ? `Used by ${used} element${used > 1 ? 's' : ''}` : 'Delete'}
+              className="mb-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => set({ variables: vars.filter((_, j) => j !== i) })}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })}
+      <div className="flex items-end gap-1">
+        <div className="flex-1">
+          <TextField label="New variable" value={name} placeholder="points" onChange={setName} />
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!valid || vars.length >= 50}
+          onClick={() => {
+            set({ variables: [...vars, { name: clean, initial: '' }] });
+            setName('');
+          }}
+        >
+          <Plus className="mr-1 h-3.5 w-3.5" /> Add
+        </Button>
+      </div>
+      {name && !valid && (
+        <span className="text-[11px] text-muted-foreground">
+          {vars.some((v) => v.name === clean)
+            ? 'That name is taken.'
+            : 'Lowercase letters, digits and _, starting with a letter.'}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function SettingsPanel() {
   const [s, set] = useSettings();
   const title = useEditor((st) => st.doc.title);
@@ -451,6 +523,9 @@ export function SettingsPanel() {
             </Row>
           </>
         )}
+      </Section>
+      <Section title="Variables">
+        <Variables />
       </Section>
       <Section title="Rules">
         <p className="text-[11px] text-muted-foreground">

@@ -86,7 +86,7 @@ export function toInteraction(i: {
   order: number;
   zIndex: number;
 }): Interaction {
-  return {
+  const raw: Interaction = {
     id: i.id,
     type: i.type as Interaction['type'],
     title: i.title,
@@ -104,6 +104,10 @@ export function toInteraction(i: {
     order: i.order,
     zIndex: i.zIndex,
   };
+  // Fill in defaults for settings added after the row was saved (e.g. older buttons have no
+  // variables or integrations). Rows that no longer validate are returned as stored.
+  const parsed = parseInteraction(raw);
+  return parsed.success ? parsed.data : raw;
 }
 
 /** Validate a full editor document: per-type configs and every cross-reference. */

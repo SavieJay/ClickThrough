@@ -7,13 +7,13 @@ import {
   isBlocking,
   type Interaction,
   type InteractionStyle,
-  type RuleAction,
 } from '@clickthrough/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ConfigEditor } from './config-editors';
 import { ColorField, NumberField, Row, Section, SelectField, TextField, Toggle } from './fields';
-import { ConditionEditor, RuleActionEditor } from './rule-builder';
+import { LogicEditor } from './logic-editor';
+import { ButtonPanel } from './button-panel';
 import { newId, useEditor } from './store';
 
 const ANIMS = [
@@ -25,6 +25,7 @@ const ANIMS = [
   'slide-right',
   'zoom',
 ] as const;
+const ENTER = [...ANIMS, 'bounce', 'rotate'] as const;
 
 export function duplicateInteraction(id: string) {
   const st = useEditor.getState();
@@ -218,7 +219,7 @@ function Style({ item }: { item: Interaction }) {
           <SelectField
             label="Enter"
             value={anim.enter}
-            options={ANIMS.map((a) => ({ value: a, label: a }))}
+            options={ENTER.map((a) => ({ value: a, label: a }))}
             onChange={(enter) => set({ animation: { ...anim, enter } })}
           />
           <SelectField
@@ -241,53 +242,6 @@ function Style({ item }: { item: Interaction }) {
           Animations are skipped for viewers who prefer reduced motion.
         </p>
       </Section>
-    </div>
-  );
-}
-
-function Logic({ item }: { item: Interaction }) {
-  const update = useEditor((s) => s.updateInteraction);
-  const c = item.conditions;
-  const set = (conditions: Interaction['conditions']) =>
-    update(item.id, { conditions }, `logic:${item.id}`);
-  if (!c)
-    return (
-      <div className="flex flex-col gap-2 text-sm">
-        <p className="text-muted-foreground">
-          Show, hide or redirect based on earlier answers, clicks, score, viewer data or URL
-          parameters.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            set({ when: { all: [] }, then: { type: 'show' }, otherwise: { type: 'hide' } })
-          }
-        >
-          Add condition
-        </Button>
-      </div>
-    );
-  return (
-    <div className="flex flex-col gap-3">
-      <ConditionEditor value={c.when} onChange={(when) => set({ ...c, when })} />
-      <RuleActionEditor
-        allowVisibility
-        value={c.then}
-        onChange={(then: RuleAction) => set({ ...c, then })}
-      />
-      <div className="flex flex-col gap-1 text-xs">
-        <span className="text-muted-foreground">Otherwise</span>
-        <RuleActionEditor
-          allowVisibility
-          value={c.otherwise ?? { type: 'hide' }}
-          onChange={(otherwise) => set({ ...c, otherwise })}
-        />
-      </div>
-      <Button type="button" variant="ghost" size="sm" onClick={() => set(null)}>
-        Remove logic
-      </Button>
     </div>
   );
 }
@@ -333,6 +287,28 @@ export function Inspector() {
           </Button>
         </div>
       </div>
+      {item.type === 'button' ? (
+        <div className="flex-1 overflow-y-auto" aria-label="Button settings" role="group">
+          <ButtonPanel item={item as Interaction<'button'>} />
+        </div>
+      ) : (
+        <InspectorTabs item={item} tab={tab} setTab={setTab} />
+      )}
+    </div>
+  );
+}
+
+function InspectorTabs({
+  item,
+  tab,
+  setTab,
+}: {
+  item: Interaction;
+  tab: (typeof TABS)[number];
+  setTab: (t: (typeof TABS)[number]) => void;
+}) {
+  return (
+    <>
       <div
         role="tablist"
         aria-label="Inspector sections"
@@ -364,8 +340,8 @@ export function Inspector() {
         {tab === 'Content' && <ConfigEditor item={item} />}
         {tab === 'General' && <General item={item} />}
         {tab === 'Style' && <Style item={item} />}
-        {tab === 'Logic' && <Logic item={item} />}
+        {tab === 'Logic' && <LogicEditor item={item} />}
       </div>
-    </div>
+    </>
   );
 }
