@@ -3,12 +3,14 @@ import { responseEventData, sessionEventData } from '../services/event-payloads'
 import { shareOrigin } from '../services/custom-domains';
 import { enqueueEvents, ingestBatch, ingestMode } from '../services/ingest';
 import { ask, assertAiAllowed } from '../ai/genie';
+import { runApiRequest } from '../services/button-actions';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import {
   buildMergeContext,
+  clickActionSchema,
   INTERACTION_CONFIGS,
   isQuestion,
   MAX_EVENTS_PER_BATCH,
@@ -118,8 +120,27 @@ async function sessionFrom(token: unknown, idInUrl?: string) {
   return session;
 }
 
+/** A button or hotspot's click action, if it has one. */
+function clickAction(it: Interaction): { type: string; [k: string]: unknown } | null {
+  if (it.type !== 'button' && it.type !== 'hotspot') return null;
+  return (it.config as { action?: { type: string } }).action ?? null;
+}
+
+/** Whether any button or hotspot in the video opens the AI assistant. */
+async function hasAssistantButton(workspaceId: string, videoId: string): Promise<boolean> {
+  const rows = await forWorkspace(prisma(), workspaceId).interaction.findMany({
+    where: { videoId, type: { in: ['button', 'hotspot'] } },
+    select: { config: true },
+  });
+  return rows.some((r) => {
+    const t = (r.config as { action?: { type?: string } } | null)?.action?.type;
+    return t === 'genie' || t === 'ask_ai';
+  });
+}
+
 function attemptsAllowed(it: Interaction): number {
   if (isQuestion(it.type)) return ((it.config as { retryLimit?: number }).retryLimit ?? 0) + 1;
+  if (it.type === 'button' || it.type === 'hotspot') return Infinity; // merged into one response
   return 5; // forms/gates may be resubmitted a few times (e.g. typo in email)
 }
 
@@ -413,6 +434,65 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
       const allowed = attemptsAllowed(it);
       if (prior >= allowed) throw conflict('No attempts left for this question');
 
+      let viewer = null;
+      if (it.type === 'button' || it.type === 'hotspot') {
+        // Feedback needs a feedback action; a lead needs the button's lead capture switched on.
+        if (answer.feedback !== undefined && clickAction(it)?.type !== 'feedback')
+          throw badRequest('This element does not ask for feedback');
+        const lead = answer.lead as { email: string; name?: string } | undefined;
+        if (lead) {
+          if (!(it.config as { captureLead?: boolean }).captureLead)
+            throw badRequest('This element does not collect contact details');
+          viewer = await identify(session.workspaceId, session.id, session.viewerId, {
+            email: lead.email.toLowerCase(),
+            name: lead.name || undefined,
+            attributes: {},
+          });
+        }
+        // One response per viewer and element: later answers (a lead, then feedback) merge in.
+        const existing = await db.response.findFirst({
+          where: { sessionId: session.id, interactionId: it.id },
+          orderBy: { attemptNo: 'desc' },
+        });
+        const stored = existing
+          ? await db.response.update({
+              where: { id: existing.id },
+              data: {
+                answer: { ...(existing.answer as object), ...answer },
+                timecode: body.timecode,
+              },
+            })
+          : await db.response.create({
+              data: {
+                workspaceId: session.workspaceId,
+                sessionId: session.id,
+                interactionId: it.id,
+                answer: answer as object,
+                attemptNo: 1,
+                timecode: body.timecode,
+              },
+            });
+        await db.viewSession.update({
+          where: { id: session.id },
+          data: { lastActiveAt: new Date() },
+        });
+        await emit(
+          session.workspaceId,
+          'response.submitted',
+          () => responseEventData(stored),
+          req.log,
+        );
+        return {
+          isCorrect: null,
+          score: 0,
+          feedback: null,
+          correctAnswer: null,
+          attemptsLeft: 1,
+          session: null,
+          viewer: viewer && toManifestViewer(viewer),
+        };
+      }
+
       if ('fileKey' in answer) {
         const prefix = `recordings/${session.workspaceId}/${session.id}/`;
         if (!String(answer.fileKey).startsWith(prefix)) throw badRequest('Unknown recording');
@@ -424,7 +504,6 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
         if (!ids.every((i) => valid.has(i)) || (!cfg.multiple && ids.length > 1))
           throw badRequest('Choose one of the listed options');
       }
-      let viewer = null;
       if (it.type === 'form') {
         const cfg = INTERACTION_CONFIGS.form.parse(it.config);
         const idn = checkForm(cfg, answer);
@@ -518,7 +597,10 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
       );
       const session = await sessionFrom(body.sessionToken, req.params.id);
       const v = await prisma().video.findUniqueOrThrow({ where: { id: session.videoId } });
-      if (!parseSettings(v.settings).genie.enabled)
+      if (
+        !parseSettings(v.settings).genie.enabled &&
+        !(await hasAssistantButton(session.workspaceId, v.id))
+      )
         throw new HttpError(403, 'genie_disabled', 'Questions are turned off for this video');
       await assertAiAllowed(session.workspaceId);
       const r = await ask(
@@ -531,6 +613,49 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
         answer: r.answer,
         citations: r.citations.map(({ start, end }) => ({ start, end })),
       };
+    },
+  );
+
+  /**
+   * A button's "Send an API request" action. The server makes the call described by the stored
+   * interaction; the viewer only sends current variable values. Returns the mapped fields.
+   */
+  app.post<{ Params: { id: string; interactionId: string } }>(
+    '/public/sessions/:id/interactions/:interactionId/request',
+    {
+      config: {
+        csrf: false,
+        rateLimit: {
+          max: 20,
+          timeWindow: '1 minute',
+          keyGenerator: (req) => `apireq:${(req.params as { id: string }).id}`,
+        },
+      },
+    },
+    async (req) => {
+      const body = parse(
+        z.object({
+          sessionToken: z.string().max(200),
+          variables: z
+            .record(
+              z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+              z.union([z.string().max(500), z.number(), z.boolean()]),
+            )
+            .refine((v) => Object.keys(v).length <= 50, 'Too many variables')
+            .default({}),
+        }),
+        req.body,
+      );
+      const session = await sessionFrom(body.sessionToken, req.params.id);
+      const row = await forWorkspace(prisma(), session.workspaceId).interaction.findFirst({
+        where: { id: req.params.interactionId, videoId: session.videoId },
+      });
+      const action = row && clickAction(toInteraction(row));
+      if (!action || action.type !== 'api') throw notFound('Request');
+      const parsed = clickActionSchema.safeParse(action);
+      if (!parsed.success || parsed.data.type !== 'api') throw badRequest('Request is not set up');
+      const { values } = await runApiRequest(parsed.data, body.variables);
+      return { values };
     },
   );
 
@@ -583,19 +708,29 @@ const publicRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get<{ Params: { id: string }; Querystring: { token?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { token?: string; via?: string } }>(
     '/public/sessions/:id/certificate',
     { config: open },
     async (req, reply) => {
       const session = await sessionFrom(req.query.token, req.params.id);
       const db = forWorkspace(prisma(), session.workspaceId);
-      const [video, viewer] = await Promise.all([
+      const [video, viewer, button] = await Promise.all([
         db.video.findUniqueOrThrow({ where: { id: session.videoId } }),
         session.viewerId ? db.viewer.findFirst({ where: { id: session.viewerId } }) : null,
+        req.query.via
+          ? db.interaction.findFirst({
+              where: { id: String(req.query.via).slice(0, 64), videoId: session.videoId },
+            })
+          : null,
       ]);
       const cert = parseSettings(video.settings).certificate;
-      if (!cert.enabled) throw notFound('Certificate');
-      if (!session.completed) throw forbidden('Finish the video to get your certificate');
+      // A "Give a certificate" button awards it when clicked; otherwise it is the end-of-video
+      // certificate, which must be switched on and needs the video finished.
+      const viaButton = !!button && clickAction(toInteraction(button))?.type === 'certificate';
+      if (req.query.via && !viaButton) throw notFound('Certificate');
+      if (!viaButton && !cert.enabled) throw notFound('Certificate');
+      if (!viaButton && !session.completed)
+        throw forbidden('Finish the video to get your certificate');
       if (cert.requirePass && session.passed === false)
         throw forbidden('A passing score is required for the certificate');
       const ctx = {

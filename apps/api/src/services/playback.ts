@@ -99,6 +99,11 @@ export async function buildManifest(
     : { interactions: doc.interactions, settings: baseSettings };
   const settings = applied.settings;
   const strip = opts.stripKeys ?? true;
+  const interactions = await resolveVideoLinks(db, applied.interactions);
+  const assistantButton = interactions.some((it) => {
+    const t = (it.config as { action?: { type?: string } }).action?.type;
+    return t === 'genie' || t === 'ask_ai';
+  });
   const theme = parseTheme(v.theme);
   return {
     video: {
@@ -111,7 +116,7 @@ export async function buildManifest(
       poster: signedMediaUrl(v.id, v.thumbnailUrl),
       sprite: signedMediaUrl(v.id, v.spriteUrl),
     },
-    interactions: strip ? applied.interactions.map(stripAnswerKeys) : applied.interactions,
+    interactions: strip ? interactions.map(stripAnswerKeys) : interactions,
     scenes: doc.scenes,
     edges: doc.edges,
     settings: { ...settings, passwordProtected: !!rawSettings(v).passwordHash },
@@ -122,10 +127,43 @@ export async function buildManifest(
     lang: tr ? tr.lang : null,
     translations: translations.map((t) => ({ lang: t.lang, label: languageName(t.lang) })),
     genie: {
-      enabled: settings.genie.enabled && genieAi && own.length > 0,
+      // Also available when a button opens the assistant, even if the control bar doesn't.
+      enabled: (settings.genie.enabled || assistantButton) && genieAi && own.length > 0,
       greeting: settings.genie.greeting ?? null,
     },
   };
+}
+
+/**
+ * Give "switch to another video" actions the target's public id, or drop the target when it is
+ * not published (the player then treats the button as unavailable).
+ */
+async function resolveVideoLinks(
+  db: ReturnType<typeof forWorkspace>,
+  interactions: PlayerManifest['interactions'],
+): Promise<PlayerManifest['interactions']> {
+  type Switch = { type: 'switch_video'; videoId: string; publicId?: string };
+  const ids = new Set<string>();
+  for (const it of interactions) {
+    const a = (it.config as { action?: Switch }).action;
+    if (a?.type === 'switch_video') ids.add(a.videoId);
+  }
+  if (!ids.size) return interactions;
+  const rows = await db.video.findMany({
+    where: { id: { in: [...ids] }, published: true, deletedAt: null, status: 'ready' },
+    select: { id: true, publicId: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r.publicId]));
+  return interactions.map((it) => {
+    const a = (it.config as { action?: Switch }).action;
+    if (a?.type !== 'switch_video') return it;
+    const { publicId: _p, ...rest } = a;
+    const publicId = byId.get(a.videoId);
+    return {
+      ...it,
+      config: { ...it.config, action: publicId ? { ...rest, publicId } : rest },
+    } as typeof it;
+  });
 }
 
 function languageName(lang: string): string {

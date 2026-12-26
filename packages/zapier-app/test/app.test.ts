@@ -71,7 +71,7 @@ describe('Zapier app definition', () => {
   it('passes the Zapier platform schema and has a trigger with a sample per event', () => {
     expect(schema.validateApp(schema.prepareApp(App))).toEqual([]);
     const keys = Object.keys(App.triggers);
-    expect(keys).toHaveLength(7);
+    expect(keys).toHaveLength(8);
     for (const t of Object.values(App.triggers) as {
       key: string;
       operation: { sample: { event: string } };

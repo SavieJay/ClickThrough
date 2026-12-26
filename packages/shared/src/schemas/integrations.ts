@@ -8,6 +8,7 @@ export const WEBHOOK_EVENTS = [
   'session.completed',
   'response.submitted',
   'viewer.identified',
+  'button.clicked',
   'export.ready',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -19,6 +20,7 @@ export const WEBHOOK_EVENT_DESCRIPTIONS: Record<WebhookEvent, string> = {
   'session.completed': 'A viewer reached the end of a video.',
   'response.submitted': 'A viewer answered a question or submitted a form.',
   'viewer.identified': 'A viewer gave their email (form, gate or personalised link).',
+  'button.clicked': 'A viewer clicked a button that has “Send to webhooks” switched on.',
   'export.ready': 'A scheduled export finished and can be downloaded.',
 };
 
@@ -111,6 +113,13 @@ export const INTEGRATION_PROVIDERS = [
     category: 'Productivity',
     status: 'coming_soon',
     description: 'Append each response as a row in a spreadsheet.',
+  },
+  {
+    id: 'clickfunnels',
+    name: 'ClickFunnels',
+    category: 'Marketing',
+    status: 'coming_soon',
+    description: 'Add viewers who click a button to your ClickFunnels contacts with a tag.',
   },
   {
     id: 'mailchimp',

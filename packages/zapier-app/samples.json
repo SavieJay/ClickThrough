@@ -180,6 +180,52 @@
       }
     }
   },
+  "button.clicked": {
+    "id": "evt_sample",
+    "event": "button.clicked",
+    "createdAt": "2026-12-18T09:41:02.000Z",
+    "click": {
+      "interactionId": "btn_book_call",
+      "type": "button",
+      "label": "Book a call",
+      "action": "link",
+      "timecode": 42.5,
+      "clickedAt": "2026-12-18T09:32:05.000Z"
+    },
+    "session": {
+      "id": "clses000000000000000000",
+      "startedAt": "2026-12-18T09:30:00.000Z",
+      "completed": false,
+      "completedAt": null,
+      "watchedSeconds": 634,
+      "progressPct": 100,
+      "score": 20,
+      "maxScore": 20,
+      "scorePct": 100,
+      "passed": true,
+      "locale": "en",
+      "referrer": "https://intranet.example.com/",
+      "utm": {
+        "utm_source": "newsletter"
+      },
+      "reportUrl": "https://app.example.com/app/reports/sessions/clses000000000000000000"
+    },
+    "video": {
+      "id": "clvid000000000000000000",
+      "title": "Workplace Safety Basics",
+      "publicId": "k3J9xQ2mPa",
+      "shareUrl": "https://app.example.com/v/k3J9xQ2mPa"
+    },
+    "viewer": {
+      "id": "clvwr000000000000000000",
+      "email": "avery@example.com",
+      "name": "Avery Stone",
+      "externalId": null,
+      "attributes": {
+        "company": "Northwind"
+      }
+    }
+  },
   "export.ready": {
     "id": "evt_sample",
     "event": "export.ready",

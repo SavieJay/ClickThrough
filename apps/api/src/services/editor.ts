@@ -216,6 +216,27 @@ export async function saveEditorDoc(
   const { errors, interactions, settings, theme } = validateDoc(doc, video.durationSec);
   if (errors.length) throw badRequest('The video has invalid interactions', errors);
 
+  // "Switch to another video" must point at a video in this workspace.
+  const targets = new Map<string, string>();
+  interactions.forEach((it, i) => {
+    const a = (it.config as { action?: { type?: string; videoId?: string } }).action;
+    if (a?.type === 'switch_video' && a.videoId)
+      targets.set(a.videoId, `interactions.${i}.config.action.videoId`);
+  });
+  if (targets.size) {
+    const found = await db.video.findMany({
+      where: { id: { in: [...targets.keys()] }, deletedAt: null },
+      select: { id: true },
+    });
+    const ok = new Set(found.map((v) => v.id));
+    const missing = [...targets].filter(([vid]) => !ok.has(vid));
+    if (missing.length)
+      throw badRequest(
+        'The video has invalid interactions',
+        missing.map(([, path]) => ({ path, message: 'Unknown video' })),
+      );
+  }
+
   // Client-generated ids must not collide with rows owned by another video or workspace.
   const raw = prisma();
   const clash = await Promise.all([

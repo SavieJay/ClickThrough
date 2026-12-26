@@ -4,7 +4,8 @@ import { prisma } from '../lib/db';
 import { QUEUES, queue } from '../lib/queue';
 import { env } from '../lib/env';
 import { emit } from './webhooks';
-import { sessionEventData } from './event-payloads';
+import { clickEventData, sessionEventData } from './event-payloads';
+import { toInteraction } from './editor';
 
 export interface IncomingEvent {
   id: string;
@@ -47,7 +48,7 @@ export async function ingestBatch(
   job: EventBatchJob,
 ): Promise<{ accepted: number; duplicates: number }> {
   const unique = job.events.filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
-  const { completedNow, ...result } = await prisma().$transaction(
+  const { completedNow, newClicks, ...result } = await prisma().$transaction(
     async (tx) => {
       // Lock and read in one round trip (the lock is taken before the row is read).
       const [session] = await tx.$queryRaw<
@@ -58,7 +59,23 @@ export async function ingestBatch(
         FROM l, "ViewSession" s JOIN "Video" v ON v.id = s."videoId"
         WHERE s.id = ${job.sessionId}`;
       if (!session || session.workspaceId !== job.workspaceId)
-        return { accepted: 0, duplicates: 0, completedNow: false };
+        return { accepted: 0, duplicates: 0, completedNow: false, newClicks: [] };
+
+      // Clicks seen for the first time (a retried batch must not notify twice).
+      const clicks = unique.filter(
+        (e) => e.type === 'click' && typeof e.data?.interactionId === 'string',
+      );
+      const known = clicks.length
+        ? new Set(
+            (
+              await tx.event.findMany({
+                where: { id: { in: clicks.map((c) => c.id) } },
+                select: { id: true },
+              })
+            ).map((r) => r.id),
+          )
+        : new Set<string>();
+      const newClicks = clicks.filter((c) => !known.has(c.id));
 
       // Clamp clock skew: never after receipt, at most a day before it.
       const now = job.receivedAt;
@@ -83,13 +100,47 @@ export async function ingestBatch(
         accepted: created.count,
         duplicates: job.events.length - created.count,
         completedNow,
+        newClicks,
       };
     },
     { timeout: 20_000 },
   );
   if (completedNow)
     await emit(job.workspaceId, 'session.completed', () => sessionEventData(job.sessionId));
+  if (newClicks.length) await notifyClicks(job.workspaceId, job.sessionId, newClicks);
   return result;
+}
+
+/**
+ * Send button clicks where each button's Integrations settings say: webhooks (`button.clicked`)
+ * and/or HubSpot. Buttons using the legacy "Trigger webhook" action count as webhooks on.
+ */
+async function notifyClicks(workspaceId: string, sessionId: string, clicks: IncomingEvent[]) {
+  const session = await prisma().viewSession.findUnique({
+    where: { id: sessionId },
+    select: { videoId: true },
+  });
+  if (!session) return;
+  const ids = [...new Set(clicks.map((c) => String(c.data!.interactionId)))].slice(0, 50);
+  const rows = await prisma().interaction.findMany({
+    where: { id: { in: ids }, workspaceId, videoId: session.videoId },
+  });
+  const byId = new Map(rows.map((r) => [r.id, toInteraction(r)]));
+  for (const c of clicks) {
+    const it = byId.get(String(c.data!.interactionId));
+    if (!it) continue;
+    const cfg = it.config as {
+      action?: { type?: string };
+      integrations?: { webhooks?: boolean; hubspot?: boolean };
+    };
+    const webhooks = !!cfg.integrations?.webhooks || cfg.action?.type === 'webhook';
+    const providers = cfg.integrations?.hubspot ? ['hubspot'] : [];
+    if (!webhooks && !providers.length) continue;
+    await emit(workspaceId, 'button.clicked', () => clickEventData(sessionId, it, c), undefined, {
+      webhooks,
+      providers,
+    });
+  }
 }
 
 type Tx = Prisma.TransactionClient;

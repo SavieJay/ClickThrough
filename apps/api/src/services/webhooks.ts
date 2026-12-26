@@ -80,13 +80,20 @@ export async function emit(
   type: WebhookEvent,
   data: Record<string, unknown> | (() => Promise<Record<string, unknown> | null>),
   log?: { warn: (o: object, m: string) => void },
+  /** Limit delivery, e.g. to what a button's Integrations settings switched on. */
+  only?: { webhooks: boolean; providers: string[] },
 ): Promise<EventEnvelope | null> {
   try {
-    const hooks = await prisma().webhook.findMany({
-      where: { workspaceId, active: true, events: { has: type } },
-      select: { id: true },
-    });
-    const integrations = await integrationTargets(workspaceId, type);
+    const hooks =
+      only && !only.webhooks
+        ? []
+        : await prisma().webhook.findMany({
+            where: { workspaceId, active: true, events: { has: type } },
+            select: { id: true },
+          });
+    const integrations = (await integrationTargets(workspaceId, type)).filter(
+      (i) => !only || only.providers.includes(i.provider),
+    );
     if (!hooks.length && !integrations.length) return null;
     const payload = typeof data === 'function' ? await data() : data;
     if (!payload) return null;

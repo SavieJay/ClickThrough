@@ -127,6 +127,7 @@ interface EventData {
   video?: { title: string; shareUrl: string };
   session?: Session;
   response?: { type: string; label: string; rawAnswer: unknown };
+  click?: { label: string; timecode: number | null };
 }
 
 const scalar = (v: unknown) =>
@@ -176,6 +177,21 @@ export function noteBody(d: EventData): string {
   return parts.join(' ');
 }
 
+export function clickNoteBody(d: EventData): string {
+  const at =
+    d.click?.timecode != null
+      ? ` at ${Math.floor(d.click.timecode / 60)}:${String(Math.floor(d.click.timecode % 60)).padStart(2, '0')}`
+      : '';
+  const parts = [
+    `Clicked <b>${esc(d.click?.label ?? 'a button')}</b> in <b>${esc(d.video?.title ?? 'a video')}</b>${at}.`,
+  ];
+  if (d.session) parts.push(`<a href="${esc(d.session.reportUrl)}">Session report</a>`);
+  return parts.join(' ');
+}
+
+/** Button clicks are synced when the button itself asks for HubSpot, whatever `events` says. */
+const PER_BUTTON = 'button.clicked';
+
 export const hubspot: ProviderAdapter<HubspotCreds, HubspotConfig> = {
   id: 'hubspot',
   parseCredentials(input) {
@@ -186,7 +202,7 @@ export const hubspot: ProviderAdapter<HubspotCreds, HubspotConfig> = {
     return { accessToken: token };
   },
   parseConfig: (input) => hubspotConfigSchema.parse(input ?? {}),
-  wants: (type, config) => (config.events as string[]).includes(type),
+  wants: (type, config) => type === PER_BUTTON || (config.events as string[]).includes(type),
 
   async connect({ accessToken }) {
     let info;
@@ -211,7 +227,7 @@ export const hubspot: ProviderAdapter<HubspotCreds, HubspotConfig> = {
   },
 
   async handle(evt, { accessToken }, config): Promise<SyncResult> {
-    if (!(config.events as string[]).includes(evt.type))
+    if (evt.type !== PER_BUTTON && !(config.events as string[]).includes(evt.type))
       return { status: 'skipped', detail: `${evt.type} is not synced` };
     const d = evt.data as EventData;
     if (evt.type === 'response.submitted' && d.response?.type !== 'form')
@@ -229,9 +245,11 @@ export const hubspot: ProviderAdapter<HubspotCreds, HubspotConfig> = {
     const contactId = (up.json.results as { id: string }[] | undefined)?.[0]?.id;
     if (!contactId) fail('upsert contact', up);
 
-    if (evt.type === 'session.completed' && config.createNotes) {
+    const noteFor =
+      evt.type === 'session.completed' ? noteBody : evt.type === PER_BUTTON ? clickNoteBody : null;
+    if (noteFor && config.createNotes) {
       const note = await call(accessToken, 'POST', '/crm/v3/objects/notes', {
-        properties: { hs_timestamp: evt.createdAt, hs_note_body: noteBody(d) },
+        properties: { hs_timestamp: evt.createdAt, hs_note_body: noteFor(d) },
         // 202 = note → contact (HubSpot-defined association type).
         associations: [
           {

@@ -271,6 +271,76 @@ describe('HubSpot sync', () => {
     expect((await other.get('/v1/integrations/hubspot/logs').expect(200)).body.logs).toEqual([]);
   });
 
+  it('notes button clicks for buttons that ask for HubSpot, after capturing the lead', async () => {
+    const c = await Client.signup(app, 'int4@example.com');
+    await connect(c, { events: ['session.completed'] }).expect(200);
+    const v = await prisma().video.create({
+      data: {
+        workspaceId: c.workspaceId,
+        publicId: `in${Date.now()}${++seq}`,
+        title: 'Pricing walkthrough',
+        sourceType: 'url',
+        sourceUrl: 'https://cdn.example.com/a.m3u8',
+        status: 'ready',
+        durationSec: 100,
+        hlsManifestUrl: 'hls/master.m3u8',
+      },
+    });
+    const mk = (hubspot: boolean) => {
+      const b = defaultInteraction('button', 5, nid) as Interaction<'button'>;
+      b.config = {
+        ...b.config,
+        label: hubspot ? 'Book a call' : 'Not synced',
+        captureLead: true,
+        integrations: { hubspot, clickfunnels: false, webhooks: false },
+      };
+      return b;
+    };
+    const [on, off] = [mk(true), mk(false)];
+    await c
+      .put(`/v1/videos/${v.id}/editor`, {
+        version: 1,
+        interactions: [on, off],
+        scenes: [],
+        edges: [],
+        settings: {},
+      })
+      .expect(200);
+    await c.post(`/v1/videos/${v.id}/publish`).expect(200);
+    calls.length = 0;
+    const s = (await anon().post('/v1/public/sessions').send({ publicId: v.publicId }).expect(201))
+      .body;
+    await anon()
+      .post(`/v1/public/sessions/${s.sessionId}/responses`)
+      .send({
+        sessionToken: s.sessionToken,
+        interactionId: on.id,
+        answer: { lead: { name: 'Grace Hopper', email: 'grace@example.com' } },
+      })
+      .expect(200);
+    const click = (b: Interaction) => ({
+      id: nid(),
+      type: 'click',
+      ts: Date.now(),
+      t: 65,
+      data: { interactionId: b.id, type: 'button', action: 'link' },
+    });
+    await anon()
+      .post('/v1/events')
+      .send({ sessionToken: s.sessionToken, events: [click(on), click(off)] })
+      .expect(202);
+
+    // Only the HubSpot button's click is queued (the workspace syncs completions only).
+    const results = await drain(c.workspaceId);
+    expect(results.map((r) => r.status)).toEqual(['success']);
+    const notes = calls.filter((x) => x.path === '/crm/v3/objects/notes');
+    expect(notes).toHaveLength(1);
+    const body = String((notes[0]!.body.properties as Record<string, string>).hs_note_body);
+    expect(body).toContain('Clicked <b>Book a call</b> in <b>Pricing walkthrough</b> at 1:05.');
+    const upsert = calls.find((x) => x.path === '/crm/v3/objects/contacts/batch/upsert')!;
+    expect(JSON.stringify(upsert.body)).toContain('grace@example.com');
+  });
+
   it('waits out short rate limits, flags revoked tokens and skips anonymous viewers', async () => {
     const c = await Client.signup(app, 'int3@example.com');
     await connect(c).expect(200);

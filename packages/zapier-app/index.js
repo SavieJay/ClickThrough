@@ -21,6 +21,11 @@ const TRIGGERS = [
     'Triggers when a viewer answers a question or submits a form.',
   ],
   ['viewer.identified', 'Viewer Identified', 'Triggers when a viewer gives their email address.'],
+  [
+    'button.clicked',
+    'Button Clicked',
+    'Triggers when a viewer clicks a button that sends its clicks to webhooks.',
+  ],
   ['export.ready', 'Export Ready', 'Triggers when a scheduled export finishes.'],
 ];
 

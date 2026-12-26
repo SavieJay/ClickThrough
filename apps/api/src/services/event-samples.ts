@@ -73,6 +73,19 @@ export const SAMPLE_EVENTS: Record<WebhookEvent, Record<string, unknown>> = {
     video,
     viewer,
   },
+  'button.clicked': {
+    click: {
+      interactionId: 'btn_book_call',
+      type: 'button',
+      label: 'Book a call',
+      action: 'link',
+      timecode: 42.5,
+      clickedAt: '2026-12-18T09:32:05.000Z',
+    },
+    session: { ...session, completed: false, completedAt: null },
+    video,
+    viewer,
+  },
   'export.ready': {
     export: {
       scheduleId: 'clsch000000000000000000',

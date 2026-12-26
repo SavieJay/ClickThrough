@@ -3,6 +3,7 @@ import { prisma } from '../lib/db';
 import { env } from '../lib/env';
 import { answerText, interactionLabel } from './reports';
 import { toInteraction } from './editor';
+import type { Interaction } from '@clickthrough/shared';
 
 /**
  * Event payloads shared by webhooks, Zapier and the CRM integrations. Flat, stable field
@@ -82,6 +83,30 @@ export async function responseEventData(response: Response) {
       attemptNo: response.attemptNo,
       timecode: response.timecode,
       createdAt: response.createdAt.toISOString(),
+    },
+    session: sessionRef(s),
+    video: videoRef(s.video),
+    viewer: viewerRef(s.viewer),
+  };
+}
+
+/** button.clicked */
+export async function clickEventData(
+  sessionId: string,
+  it: Interaction,
+  click: { ts: number; t?: number },
+) {
+  const s = await loadSession(sessionId);
+  if (!s) return null;
+  const action = (it.config as { action?: { type?: string } }).action;
+  return {
+    click: {
+      interactionId: it.id,
+      type: it.type,
+      label: interactionLabel(it),
+      action: action?.type ?? null,
+      timecode: click.t ?? null,
+      clickedAt: new Date(click.ts).toISOString(),
     },
     session: sessionRef(s),
     video: videoRef(s.video),
